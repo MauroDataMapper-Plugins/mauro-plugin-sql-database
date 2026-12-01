@@ -63,8 +63,13 @@ java {
 }
 
 application {
-    mainClass.set('org.maurodata.plugin.sql.database.cli.SQLServerCommand')
+    mainClass.set('org.maurodata.plugin.sql.database.cli.SQLDatabaseCommand')
     applicationDefaultJvmArgs = ['--add-opens=java.base/java.nio=ALL-UNNAMED']
+}
+
+tasks.named('shadowJar') {
+    archiveClassifier.set('standalone')
+    mergeServiceFiles()
 }
 
 tasks.withType(JavaExec).configureEach {
@@ -84,6 +89,13 @@ tasks.register('runOracle', JavaExec) {
     description = 'Run the Oracle importer CLI'
     classpath = sourceSets.main.runtimeClasspath
     mainClass.set('org.maurodata.plugin.sql.database.oracle.OracleCommand')
+}
+
+tasks.register('runDatabricks', JavaExec) {
+    group = 'application'
+    description = 'Run the Databricks importer CLI'
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass.set('org.maurodata.plugin.sql.database.databricks.DatabricksCommand')
 }
 
 tasks.withType(Jar).configureEach {

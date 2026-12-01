@@ -1,94 +1,89 @@
 package org.maurodata.plugin.sql.database.cli
 
 import org.maurodata.domain.datamodel.DataModel
-import org.maurodata.plugin.exporter.json.JsonDataModelExporterPlugin
 
 import groovy.transform.CompileStatic
-import groovy.util.logging.Slf4j
 import io.micronaut.context.ApplicationContext
 import org.maurodata.plugin.sql.database.sqlserver.SQLServerDatabaseDomainDataModelImporter
 import org.maurodata.plugin.sql.database.sqlserver.SQLServerImportParams
-import picocli.CommandLine
 import picocli.CommandLine.Command
 import picocli.CommandLine.Option
 
-import java.nio.file.Files
-import java.nio.file.Path
 
-@Command(name = 'mauro-plugin-database-sqlserver', description = 'Extract metadata from SQLServer schema',
-    mixinStandardHelpOptions = true, showAtFileInUsageHelp = true)
-@Slf4j
+@Command(name = 'sqlserver', aliases = ['mauro-plugin-database-sqlserver'], description = 'Extract metadata from SQL Server',
+    mixinStandardHelpOptions = true, showAtFileInUsageHelp = true, usageHelpWidth = 180,
+    sortOptions = true, sortSynopsis = false)
 @CompileStatic
-class SQLServerCommand implements Runnable {
+class SQLServerCommand extends SQLRelationalDatabaseCommandSupport {
 
-    @Option(names = ['--host'], description = 'Database host', required = false)
-    String databaseHost
+    @Option(names = ['--authentication-scheme'], description = [
+        'SQL Server authentication scheme: nativeAuthentication, ntlm, or javaKerberos.',
+        'Leave unset for username/password authentication. NTLM and Java Kerberos enable integrated security.',
+        'Use nativeAuthentication with --integrated-security to authenticate as the Windows identity running the CLI.'
+    ], order = 10)
+    String authenticationScheme
 
-    @Option(names = ['--port'], description = 'Database port', required = false)
-    Integer databasePort
+    @Option(names = ['--integrated-security'], description = 'Use SQL Server integrated security. With nativeAuthentication, uses the Windows identity running the CLI.', arity = '0..1', fallbackValue = 'true', order = 11)
+    Boolean integratedSecurity
 
-    @Option(names = ['-d', '--database'], description = [
-        'Database name(s). A name of a database to connect to, the database name will be used as the DataModel name',
-        'unless the DataModel name option is supplied.',
-        'If multiple names supplied then DataModel name will be ignored and the database name will be used as the DataModel name,',
-        'and the same username and password will be used for all named databases.'])
-    List<String> databaseNames = []
+    @Option(names = ['--ssl'], description = 'Encrypt the SQL Server connection.', arity = '0..1', fallbackValue = 'true', order = 12)
+    Boolean databaseSSL
 
-    @Option(names = ['-u', '--username'], description = 'The username used to connect to the database', required = false)
-    String username
+    @Option(names = ['--domain'], description = 'Windows/domain name for NTLM authentication.', order = 13)
+    String domain
 
-    @Option(names = ['-p', '--password'], description = 'The password used to connect to the database', required = false)
-    String password
+    @Option(names = ['--server-instance'], description = 'SQL Server named instance. If supplied without --port, SQL Server Browser resolves its port.', order = 14)
+    String serverInstance
 
-    @Option(names = ['--catalog-as-datamodel'], description = 'Import catalogs/databases as datamodels', required = false)
-    Boolean catalogAsDataModel = true
-
-    @Option(names = ['-s', '--schema'], description = 'Schema name(s) to import')
+    @Option(names = ['-s', '--schema'], description = 'Schema name(s) to import', order = 15)
     List<String> schemaNames = []
 
-    @Option(names = ['-r', '--excluded-schemas'], description = 'Schema name(s) to exclude', required = false)
+    @Option(names = ['-r', '--excluded-schemas'], description = 'Schema name(s) to exclude', order = 16)
     List<String> excludeSchemaNames = []
 
-    @Option(names = ['-e', '--excluded-tables'], description = 'Ignore table names like', required = false)
+    @Option(names = ['-e', '--excluded-tables'], description = 'Ignore table names like', order = 17)
     List<String> excludeTablesLike
 
-    @Option(names = ['--included-tables'], description = 'Include table names like', required = false)
+    @Option(names = ['--included-tables'], description = 'Include table names like', order = 18)
     List<String> includeTablesLike
 
-    @Option(names = ['-l', '--enum-lookup-adornment'], description = 'Adornment added to a column to denote it holds enumerable code values that may be looked up in a look up table to retrieve corresponding display names', required = false)
+    @Option(names = ['-l', '--enum-lookup-adornment'], description = 'Adornment added to a column to denote it holds enumerable code values that may be looked up in a look up table to retrieve corresponding display names', order = 19)
     List<String> enumLookupAdornment
 
-    @Option(names = ['-g', '--enum-given-adornment'], description = 'Adornment added to a column to denote it holds enumerable code values', required = false)
+    @Option(names = ['-g', '--enum-given-adornment'], description = 'Adornment added to a column to denote it holds enumerable code values', order = 20)
     List<String> enumGivenAdornment
 
-    @Option(names = ['-q', '--enum-lookup-table'], description = 'Enumeration display value lookup table details to look up display values for a column value via a lookup table. In the form of a comma list: <display>,<value>,<schema|table|view>. e.g. display,code_value,reference.code_value', required = false)
+    @Option(names = ['-q', '--enum-lookup-table'], description = 'Enumeration display value lookup table details to look up display values for a column value via a lookup table. In the form of a comma list: <display>,<value>,<schema|table|view>. e.g. display,code_value,reference.code_value', order = 21)
     String enumLookupTable
 
-    @Option(names = ['-i', '--enum-ignore-column'], description = 'Exact match of column names to ignore when detecting enumerations', required = false)
+    @Option(names = ['-i', '--enum-ignore-column'], description = 'Exact match of column names to ignore when detecting enumerations', order = 22)
     List<String> enumIgnoreColumn
 
-    @Option(names = ['-j', '--enum-ignore-column-like'], description = 'Match using LIKE of column names to ignore when detecting enumerations', required = false)
+    @Option(names = ['-j', '--enum-ignore-column-like'], description = 'Match using LIKE of column names to ignore when detecting enumerations', order = 23)
     List<String> enumIgnoreColumnLike
 
-    @Option(names = ['--yaml-config'], description = 'Vendor-targeted YAML import policy file')
+    @Option(names = ['--yaml-config'], description = 'Vendor-targeted YAML import policy file', order = 24)
     String yamlConfigPath
 
-    @Option(names = ['-o', '--output'], description = 'Output file', required = false)
-    Path output
-
     static void main(final String[] args) throws Throwable {
-        new CommandLine(new SQLServerCommand()).execute(args)
+        SQLCommandLine.execute(SQLServerCommand, args)
     }
 
-    void run() {
-
+    @Override
+    protected List<DataModel> importDataModels(ApplicationContext applicationContext, SQLRunSummary runSummary) {
         final SQLServerImportParams serverImportParams = new SQLServerImportParams(
             databaseHost: databaseHost,
             databasePort: databasePort,
+            authenticationScheme: authenticationScheme,
+            integratedSecurity: integratedSecurity,
+            databaseSSL: databaseSSL,
+            domain: domain,
+            serverInstance: serverInstance,
             username: username,
             password: password,
             databaseNames: databaseNames,
             catalogAsDataModel: catalogAsDataModel,
+            includeViews: includeViews,
             schemaNames: schemaNames,
             excludeSchemaNames: excludeSchemaNames,
             excludeTablesLike: excludeTablesLike,
@@ -98,35 +93,16 @@ class SQLServerCommand implements Runnable {
             enumIgnoreColumn: enumIgnoreColumn,
             enumIgnoreColumnLike: enumIgnoreColumnLike,
             enumLookupTable: enumLookupTable,
-            yamlConfigPath: yamlConfigPath
+            yamlConfigPath: yamlConfigPath,
+            runObserver: runSummary
         )
-
-        ApplicationContext applicationContext = ApplicationContext.run()
-
-        try{
-
-            SQLServerDatabaseDomainDataModelImporter serverDataModelImporter = applicationContext.getBean(SQLServerDatabaseDomainDataModelImporter)
-            log.info 'Importing DataModel...'
-            List<DataModel> dataModels = serverDataModelImporter.importDomain(serverImportParams)
-            log.debug("${dataModels.toString()}")
-
-            JsonDataModelExporterPlugin jsonDataModelExporterPlugin = applicationContext.getBean(JsonDataModelExporterPlugin)
-
-            byte[] json=jsonDataModelExporterPlugin.exportModel(dataModels.first())
-
-            if(output) {
-                log.info "Writing to file ${output.toString()}"
-                Files.write(output, json)
-            } else {
-                log.debug(new String(json, "UTF-8"))
-            }
-
-            log.info 'Finished!'
-        }
-        finally{
-            applicationContext.close()
-        }
-
-        System.exit(0)
+        SQLServerDatabaseDomainDataModelImporter importer = applicationContext.getBean(SQLServerDatabaseDomainDataModelImporter)
+        importer.importDomain(serverImportParams)
     }
+
+    @Override
+    protected String getDatabaseProductLabel() { 'SQL Server' }
+
+    @Override
+    protected int getDefaultDatabasePort() { 1433 }
 }

@@ -9,6 +9,9 @@ import groovy.transform.AutoClone
 @AutoClone
 class SQLDatabaseDomainImportParams extends ImportParameters {
 
+    /** Optional observer used by command-line clients to collect run-level lookup details. */
+    SQLDatabaseImportObserver runObserver
+
     @ImportParameterConfig(displayName = 'Vendor-targeted YAML import configuration', order = 12, optional = true,
         group = @ImportGroupConfig(name = 'Source', order = 1),
         description = ['Path to a YAML policy file written for the selected database vendor'])
@@ -39,6 +42,18 @@ class SQLDatabaseDomainImportParams extends ImportParameters {
         description = ['Import catalogs (databases, service names) as datamodels (alternative is to import schemas as datamodels']
     )
     Boolean catalogAsDataModel = true
+
+    @ImportParameterConfig(
+        displayName = 'Include views',
+        order = 13,
+        optional = true,
+        group = @ImportGroupConfig(
+            name = 'Source',
+            order = 1
+        ),
+        description = ['Include database views in the catalogue. Disabled by default because querying views for metadata and summaries can be resource-intensive.']
+    )
+    Boolean includeViews = false
 
     @ImportParameterConfig(
         displayName = 'Schemas',

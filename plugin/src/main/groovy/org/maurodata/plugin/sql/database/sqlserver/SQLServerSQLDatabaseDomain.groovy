@@ -152,7 +152,7 @@ class SQLServerSQLDatabaseDomain extends SQLDatabaseDomain {
         schemaStatement
     }
 
-    List<PreparedStatement> queryForTables(Connection connection, String catalogName, List<String> schemaNames, List<String> excludeSchemaNames, List<String> excludeTablesLike, List<String> includeTablesLike){
+    List<PreparedStatement> queryForTables(Connection connection, String catalogName, List<String> schemaNames, List<String> excludeSchemaNames, List<String> excludeTablesLike, List<String> includeTablesLike, boolean includeViews){
         final StringBuilder sb=new StringBuilder(384)
         final StringBuilder sb2=new StringBuilder(384)
 
@@ -197,17 +197,19 @@ class SQLServerSQLDatabaseDomain extends SQLDatabaseDomain {
         excludeTablesLike?.forEach { namespace -> tablesStatementTables.setString(paramIndex++, "%${namespace}%")}
         includeTablesLike?.forEach{String like -> tablesStatementTables.setString(paramIndex++, "%${like}%")}
 
-        PreparedStatement tablesStatementViews = connection.prepareStatement(sb2.toString())
+        List<PreparedStatement> statements = [tablesStatementTables]
+        if (includeViews) {
+            PreparedStatement tablesStatementViews = connection.prepareStatement(sb2.toString())
+            paramIndex = 1
+            tablesStatementViews.setString(paramIndex++, catalogName)
+            schemaNames.forEach { String schema -> tablesStatementViews.setString(paramIndex++, schema) }
+            excludeSchemaNames.forEach { String schema -> tablesStatementViews.setString(paramIndex++, schema) }
+            excludeTablesLike?.forEach { namespace -> tablesStatementViews.setString(paramIndex++, "%${namespace}%") }
+            includeTablesLike?.forEach { String like -> tablesStatementViews.setString(paramIndex++, "%${like}%") }
+            statements << tablesStatementViews
+        }
 
-        paramIndex = 1
-        // 2
-        tablesStatementViews.setString(paramIndex++, catalogName); log.debug("catalog: ${catalogName}")
-        schemaNames.forEach { String schema -> tablesStatementViews.setString(paramIndex++, schema); log.debug("schema: ${schema}")}
-        excludeSchemaNames.forEach { String schema -> tablesStatementViews.setString(paramIndex++, schema); log.debug("not schema: ${schema}")}
-        excludeTablesLike?.forEach { namespace -> tablesStatementViews.setString(paramIndex++, "%${namespace}%"); log.debug("not table: %${namespace}%")}
-        includeTablesLike?.forEach{String like -> tablesStatementViews.setString(paramIndex++, "%${like}%"); log.debug("table: %${like}%")}
-
-        return [tablesStatementTables,tablesStatementViews] as List<PreparedStatement>
+        statements
     }
 
     boolean canReadTable(Connection connection, String catalogName, String schemaName, String tableName){

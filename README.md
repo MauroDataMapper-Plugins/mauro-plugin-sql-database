@@ -4,80 +4,59 @@ Available as a plugin for mauro-micronaut and also as a CLI tool.
 
 ## CLI usage
 
-Pass the CLI args via `--args='...'` using `./gradlew` (Mac/Linux) or `gradlew.bat` (Windows):
+The CLI has one root command with a subcommand for each supported database:
 
 ```text
-% ./gradlew run --args='--help'
-
-> Task :cli:run
-Usage: mauro-plugin-database-sqlserver [-hV] [--catalog-as-datamodel]
-                                       [--host=<databaseHost>] [-o=<output>]
-                                       [-p=<password>] [--port=<databasePort>]
-                                       [-q=<enumLookupTable>] [-u=<username>]
-                                       [-d=<databaseNames>]...
-                                       [-e=<excludeTablesLike>]...
-                                       [-g=<enumGivenAdornment>]...
-                                       [-i=<enumIgnoreColumn>]...
-                                       [--included-tables=<includeTablesLike>]..
-                                       . [-j=<enumIgnoreColumnLike>]...
-                                       [-l=<enumLookupAdornment>]...
-                                       [-r=<excludeSchemaNames>]...
-                                       [-s=<schemaNames>]... [@<filename>...]
-Extract metadata from SQLServer schema
-      [@<filename>...]    One or more argument files containing options.
-      --catalog-as-datamodel
-                          Import catalogs/databases as datamodels
-  -d, --database=<databaseNames>
-                          Database name(s). A name of a database to connect to,
-                            the database name will be used as the DataModel name
-                          unless the DataModel name option is supplied.
-                          If multiple names supplied then DataModel name will
-                            be ignored and the database name will be used as
-                            the DataModel name,
-                          and the same username and password will be used for
-                            all named databases.
-  -e, --excluded-tables=<excludeTablesLike>
-                          Ignore table names like
-  -g, --enum-given-adornment=<enumGivenAdornment>
-                          Adornment added to a column to denote it holds
-                            enumerable code values
-  -h, --help              Show this help message and exit.
-      --host=<databaseHost>
-                          Database host
-  -i, --enum-ignore-column=<enumIgnoreColumn>
-                          Exact match of column names to ignore when detecting
-                            enumerations
-      --included-tables=<includeTablesLike>
-                          Include table names like
-  -j, --enum-ignore-column-like=<enumIgnoreColumnLike>
-                          Match using LIKE of column names to ignore when
-                            detecting enumerations
-  -l, --enum-lookup-adornment=<enumLookupAdornment>
-                          Adornment added to a column to denote it holds
-                            enumerable code values that may be looked up in a
-                            look up table to retrieve corresponding display
-                            names
-  -o, --output=<output>   Output file
-  -p, --password=<password>
-                          The password used to connect to the database
-      --port=<databasePort>
-                          Database port
-  -q, --enum-lookup-table=<enumLookupTable>
-                          Enumeration display value lookup table details to
-                            look up display values for a column value via a
-                            lookup table. In the form of a comma list:
-                            <display>,<value>,<schema|table|view>. e.g. display,
-                            code_value,reference.code_value
-  -r, --excluded-schemas=<excludeSchemaNames>
-                          Schema name(s) to exclude
-  -s, --schema=<schemaNames>
-                          Schema name(s) to import
-  -u, --username=<username>
-                          The username used to connect to the database
-  -V, --version           Print version information and exit.
+$ java -jar mauro-plugin-sql-database-cli-0.0.2-SNAPSHOT-standalone.jar --help
+Usage: mauro-plugin-sql-database [-hV] [COMMAND]
+Catalogue metadata from supported relational databases.
+Choose a dialect command to see its connection options.
+  -h, --help      Show this help message and exit.
+  -V, --version   Print version information and exit.
+Commands:
+  sqlserver, mauro-plugin-database-sqlserver    Extract metadata from SQL Server
+  oracle, mauro-plugin-database-oracle          Extract metadata from Oracle
+  databricks, mauro-plugin-database-databricks  Extract metadata from Databricks
 ```
 
-For test container setup and database-specific CLI examples, see the
+Build the standalone JAR with Gradle:
+
+```shell
+./gradlew :cli:shadowJar
+```
+
+This creates `cli/build/libs/mauro-plugin-sql-database-cli-0.0.2-SNAPSHOT-standalone.jar`. It contains the CLI, database drivers, and runtime dependencies; running it needs Java 17 but does not need Gradle or dependency downloads. A database connection still requires network access to the selected database.
+
+Run a dialect by naming its subcommand before its options:
+
+```shell
+java -jar mauro-plugin-sql-database-cli-0.0.2-SNAPSHOT-standalone.jar sqlserver -d metadata_simple -u sa -p 'password' -o sqlserver.json --summary
+java -jar mauro-plugin-sql-database-cli-0.0.2-SNAPSHOT-standalone.jar oracle -d FREEPDB1 -u metadata_simple -p 'password' -o oracle.json --summary
+java -jar mauro-plugin-sql-database-cli-0.0.2-SNAPSHOT-standalone.jar databricks --url 'jdbc:databricks://...' --token "$DATABRICKS_ACCESS_TOKEN" --catalog main -o databricks.json --summary
+```
+
+Use `--help` at the root to list the available commands and `<command> --help` for dialect-specific options. The longer command names shown in the help output remain available as aliases.
+
+Database/catalog and output options are required for each import:
+
+- SQL Server and Oracle require `--database` and `--output`. Username and password are optional because the selected authentication method may obtain credentials elsewhere. Host defaults to `localhost`; port defaults to `1433` for SQL Server and `1521` for Oracle.
+- Databricks requires `--catalog`, `--url`, `--token`, and `--output`. The token can also come from `DATABRICKS_ACCESS_TOKEN`.
+
+Views are excluded by default for resource safety. Use `--include-views` to
+catalogue views or `--no-include-views` to exclude them explicitly. The existing
+table name inclusion and exclusion options also apply to views. Enabling views
+can cause the importer to read from them for access checks and summary metadata;
+use name filters to limit which views are included.
+
+Runs log the selected database/catalog and connection host. Credentials are not included in that connection message.
+
+All dialect commands support the same run controls:
+
+- `--log-file <path>` appends run logs to a file.
+- `--quiet` suppresses console log messages; file logging remains active.
+- `--summary` prints run status and catalogue totals, including when quiet. When enumeration lookups run, it also reports each lookup's table or query, checked and matched codes, and failures.
+
+For test-container setup and database-specific Gradle CLI examples, see the
 [SQL Server](docker/sqlserver/README.md) and [Oracle](docker/oracle/README.md)
 instructions.
 

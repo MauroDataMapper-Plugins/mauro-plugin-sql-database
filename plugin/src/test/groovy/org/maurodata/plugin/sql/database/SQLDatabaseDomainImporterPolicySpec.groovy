@@ -8,6 +8,10 @@ import org.maurodata.domain.facet.Metadata
 import spock.lang.Specification
 import spock.lang.TempDir
 
+import java.sql.Connection
+import java.sql.PreparedStatement
+import java.sql.ResultSet
+import java.sql.ResultSetMetaData
 import java.nio.file.Files
 import java.nio.file.Path
 
@@ -118,5 +122,53 @@ Clinical:
         query.contains('COUNT(DISTINCT person_id) AS __count_identifier')
         !query.contains('COUNT(DISTINCT alternate_id) AS __count_identifier')
         importer.importConfig.options('Clinical', 'Person', 'Person_Id').countLabel == 'patient identifier'
+    }
+
+    def 'enumeration lookup reports per-column checked, matched, and unmatched codes'() {
+        given:
+        SQLDatabaseImportObserver observer = Mock(SQLDatabaseImportObserver)
+        SQLDatabaseDomain domain = Stub(SQLDatabaseDomain) {
+            isInteger(_) >> true
+            escapeIdentifier(_) >> { String value -> value }
+            normaliseEnumerationValueSql(_) >> { String value -> value }
+            queryForEnumerationValues(*_) >> 'SELECT lookup values'
+            enumerationValuesToMapString(_) >> [A: 'Active', B: '<null>']
+        }
+        SQLDatabaseImportConfig config = new SQLDatabaseImportConfig(rules: [
+            Clinical: [orders: [status_code: [
+                enumLookupTable: 'reference.status', enumDisplayColumn: 'label', enumCodeColumn: 'code'
+            ]]]
+        ])
+        SQLDatabaseDomainImporter importer = new SQLDatabaseDomainImporter(domain,
+            [runObserver: observer, enumLookupAdornment: [], enumLookupTable: null])
+        importer.importConfig = config
+
+        DataElement status = new DataElement(label: 'status_code', dataType: new DataType(label: 'integer'))
+        DataClass table = new DataClass(label: 'orders', dataElements: [status])
+        importer.originalDatabaseIdentifiers.put(table, 'orders')
+        importer.originalDatabaseIdentifiers.put(status, 'status_code')
+
+        ResultSetMetaData resultSetMetaData = Stub() {
+            getColumnCount() >> 1
+            getColumnName(1) >> 'status_code'
+        }
+        ResultSet resultSet = Stub() {
+            getMetaData() >> resultSetMetaData
+            next() >>> [true, false]
+            getObject(1) >> '{"code_value":"A","description":"Active"}\n{"code_value":"B","description":"<null>"}'
+        }
+        PreparedStatement statement = Stub() { executeQuery() >> resultSet }
+        Connection connection = Stub() { prepareStatement(_) >> statement }
+
+        when:
+        importer.importEnumerationValues(connection, new SQLDatabaseDomainImporter.EnumerationColumns(
+            enumerationColumns: [status], dataModel: new DataModel(label: 'Clinical'), catalogName: 'catalog',
+            schemaName: 'Clinical', tableClass: table))
+
+        then:
+        1 * observer.registerEnumerationLookup('catalog.Clinical.orders.status_code', 'reference.status', true)
+        1 * observer.attemptEnumerationLookup('catalog.Clinical.orders.status_code')
+        1 * observer.recordEnumerationLookup('catalog.Clinical.orders.status_code', 2, 1)
+        0 * observer.failEnumerationLookup(_, _)
     }
 }

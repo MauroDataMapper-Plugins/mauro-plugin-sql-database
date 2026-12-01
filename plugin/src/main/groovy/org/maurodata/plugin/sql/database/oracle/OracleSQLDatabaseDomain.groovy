@@ -129,57 +129,49 @@ FROM dual
         schemaStatement
     }
 
-    List<PreparedStatement> queryForTables(Connection connection, String catalogName, List<String> schemaNames, List<String> excludeSchemaNames, List<String> excludeTablesLike, List<String> includeTablesLike){
-
-        final StringBuilder sb=new StringBuilder(384)
-        sb.append(
-            """\
-                SELECT ${escapeString(catalogName)} AS "table_catalog", t.OWNER AS "table_schema", t.TABLE_NAME AS "table_name", t.*
-                FROM ALL_TABLES t,
-                ALL_USERS au
-                WHERE
-                    t.OWNER = au.username AND au.USERNAME <> 'PDBADMIN' AND au.ORACLE_MAINTAINED = 'N'
-                    AND
-                    t.OWNER NOT IN (
-                        'SYS','SYSTEM','OUTLN','XDB','WMSYS','ORDSYS','CTXSYS',
-                        'MDSYS','OLAPSYS','ORDDATA','ORDPLUGINS',
-                        'SI_INFORMTN_SCHEMA','DBSNMP','GSMADMIN_INTERNAL','PDBADMIN')
-            """.toString()
-        )
-
-        if (!schemaNames.isEmpty()) {
-            final String includePlaceholders = schemaNames.collect { "?" }.join(", ")
-            sb.append(" AND t.OWNER IN (${includePlaceholders})")
+    List<PreparedStatement> queryForTables(Connection connection, String catalogName, List<String> schemaNames,
+                                           List<String> excludeSchemaNames, List<String> excludeTablesLike,
+                                           List<String> includeTablesLike, boolean includeViews) {
+        List<PreparedStatement> statements = [prepareOracleObjectQuery(connection, catalogName, schemaNames,
+            excludeSchemaNames, excludeTablesLike, includeTablesLike, 'ALL_TABLES', 'TABLE_NAME')]
+        if (includeViews) {
+            statements << prepareOracleObjectQuery(connection, catalogName, schemaNames, excludeSchemaNames,
+                excludeTablesLike, includeTablesLike, 'ALL_VIEWS', 'VIEW_NAME')
         }
+        statements
+    }
 
-        if (!excludeSchemaNames.isEmpty()) {
-            final String excludePlaceholders = excludeSchemaNames.collect { "?" }.join(", ")
-            sb.append(" AND t.OWNER NOT IN (${excludePlaceholders})")
+    private PreparedStatement prepareOracleObjectQuery(Connection connection, String catalogName,
+                                                        List<String> schemaNames, List<String> excludeSchemaNames,
+                                                        List<String> excludeTablesLike, List<String> includeTablesLike,
+                                                        String dictionaryView, String objectNameColumn) {
+        final StringBuilder query = new StringBuilder(384)
+        query.append("""\
+            SELECT ${escapeString(catalogName)} AS "table_catalog", t.OWNER AS "table_schema",
+                   t.${objectNameColumn} AS "table_name", t.*
+            FROM ${dictionaryView} t, ALL_USERS au
+            WHERE t.OWNER = au.USERNAME AND au.USERNAME <> 'PDBADMIN' AND au.ORACLE_MAINTAINED = 'N'
+              AND t.OWNER NOT IN (
+                  'SYS','SYSTEM','OUTLN','XDB','WMSYS','ORDSYS','CTXSYS',
+                  'MDSYS','OLAPSYS','ORDDATA','ORDPLUGINS',
+                  'SI_INFORMTN_SCHEMA','DBSNMP','GSMADMIN_INTERNAL','PDBADMIN')
+            """.toString())
+
+        if (schemaNames) query.append(" AND t.OWNER IN (${schemaNames.collect { '?' }.join(', ')})")
+        if (excludeSchemaNames) query.append(" AND t.OWNER NOT IN (${excludeSchemaNames.collect { '?' }.join(', ')})")
+        excludeTablesLike?.each { query.append(" AND t.${objectNameColumn} NOT LIKE ?") }
+        if (includeTablesLike) {
+            query.append(" AND (${includeTablesLike.collect { "t.${objectNameColumn} LIKE ?" }.join(' OR ')})")
         }
+        query.append(" ORDER BY t.OWNER, t.${objectNameColumn}")
 
-        if( excludeTablesLike!=null && !excludeTablesLike.isEmpty()) {
-            final String excludedTablesQueryFragment = excludeTablesLike.collect { " AND t.TABLE_NAME NOT LIKE ?" }.join(" ")
-            sb.append(excludedTablesQueryFragment)
-        }
-
-        if( includeTablesLike!=null && !includeTablesLike.isEmpty()) {
-            final String includedTablesQueryFragment = " AND ("+includeTablesLike.collect { " t.TABLE_NAME like ?" }.join(" OR ")+" )"
-            sb.append(includedTablesQueryFragment)
-        }
-
-        sb.append("""
-                ORDER BY t.OWNER, t.TABLE_NAME
-        """.toString())
-
-        PreparedStatement tablesStatement = connection.prepareStatement(sb.toString())
-
-        int paramIndex = 1
-        schemaNames.forEach { String schema -> tablesStatement.setString(paramIndex++, schema)}
-        excludeSchemaNames.forEach { String schema -> tablesStatement.setString(paramIndex++, schema)}
-        excludeTablesLike?.forEach { namespace -> tablesStatement.setString(paramIndex++, "%$namespace%")}
-        includeTablesLike?.forEach{String like -> tablesStatement.setString(paramIndex++, "%$like%")}
-
-        [tablesStatement]
+        PreparedStatement statement = connection.prepareStatement(query.toString())
+        int parameterIndex = 1
+        schemaNames?.each { statement.setString(parameterIndex++, it) }
+        excludeSchemaNames?.each { statement.setString(parameterIndex++, it) }
+        excludeTablesLike?.each { statement.setString(parameterIndex++, "%${it}%") }
+        includeTablesLike?.each { statement.setString(parameterIndex++, "%${it}%") }
+        statement
     }
 
     boolean canReadTable(Connection connection, String catalogName, String schemaName, String tableName){

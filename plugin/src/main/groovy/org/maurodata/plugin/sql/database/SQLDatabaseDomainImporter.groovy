@@ -181,7 +181,7 @@ class SQLDatabaseDomainImporter {
             }
         }
 
-        List<Map<String, Object>> tableResults = queryForTables(connection, databaseName, importParams.schemaNames as List<String>, importParams.excludeSchemaNames as List<String>, importParams.excludeTablesLike as List<String>, importParams.includeTablesLike as List<String>)
+        List<Map<String, Object>> tableResults = queryForTables(connection, databaseName, importParams.schemaNames as List<String>, importParams.excludeSchemaNames as List<String>, importParams.excludeTablesLike as List<String>, importParams.includeTablesLike as List<String>, importParams.includeViews as boolean)
             .findAll { Map<String, Object> row -> !importConfig.excluded(row.table_schema as String, row.table_name as String) }
         log.info("tables (${tableResults.size()}) ")
         log.debug("tableResults ${tableResults.toString()}")
@@ -231,8 +231,14 @@ class SQLDatabaseDomainImporter {
 
         log.debug 'done tableResults'
 
+        Set<List<String>> cataloguedObjectIds = tableResults.collect { Map<String, Object> row ->
+            [row.table_catalog?.toString(), row.table_schema?.toString(), row.table_name?.toString()]
+        } as Set<List<String>>
         List<Map<String, Object>> columnResults = queryForColumns(connection, databaseName, importParams.schemaNames as List<String>, importParams.excludeSchemaNames as List<String>, importParams.excludeTablesLike as List<String>, importParams.includeTablesLike as List<String>)
-            .findAll { Map<String, Object> row -> !importConfig.excluded(row.table_schema as String, row.table_name as String, row.column_name as String) }
+            .findAll { Map<String, Object> row ->
+                List<String> objectId = [row.table_catalog?.toString(), row.table_schema?.toString(), row.table_name?.toString()]
+                cataloguedObjectIds.contains(objectId) && !importConfig.excluded(row.table_schema as String, row.table_name as String, row.column_name as String)
+            }
 
         connection.close()
 
@@ -468,9 +474,9 @@ class SQLDatabaseDomainImporter {
     }
 
     List<Map<String, Object>> queryForTables(Connection connection, String catalogName, List<String> schemaNames, List<String> excludeSchemaNames,
-                                             List<String> excludeTablesLike, List<String> includeTablesLike) {
+                                             List<String> excludeTablesLike, List<String> includeTablesLike, boolean includeViews) {
         List<PreparedStatement> tablesStatements =
-            databaseDomain.queryForTables(connection, catalogName, schemaNames, excludeSchemaNames, excludeTablesLike, includeTablesLike)
+            databaseDomain.queryForTables(connection, catalogName, schemaNames, excludeSchemaNames, excludeTablesLike, includeTablesLike, includeViews)
 
         List<Map<String, Object>> all = [] as List<Map<String, Object>>
         tablesStatements.forEach {PreparedStatement tablesStatement ->
@@ -844,6 +850,7 @@ class SQLDatabaseDomainImporter {
             }
         }
 
+        Set<String> lookupIdentifiersUsed = Collections.synchronizedSet(new LinkedHashSet<String>())
         List<String> subqueries = enumerationColumns.collect {DataElement column ->
             synchronized (originalDatabaseIdentifiers) {
 
@@ -864,6 +871,17 @@ class SQLDatabaseDomainImporter {
                 }
                 if (configured.enumLookupTable && configured.enumDisplayColumn && configured.enumCodeColumn) useLookup = true
                 if (configured.enumLookupEnabled == false) useLookup = false
+
+                SQLDatabaseImportObserver observer = importParams.runObserver instanceof SQLDatabaseImportObserver ?
+                    (SQLDatabaseImportObserver) importParams.runObserver : null
+                String lookupIdentifier = "${catalogName}.${schemaName}.${tableClass.label}.${column.label}"
+                if (observer != null && table != null && display != null && value != null) {
+                    observer.registerEnumerationLookup(lookupIdentifier, table, configured.enumLookupEnabled != false)
+                    if (useLookup) {
+                        lookupIdentifiersUsed.add(lookupIdentifier)
+                        observer.attemptEnumerationLookup(lookupIdentifier)
+                    }
+                }
 
                 String lookupTableArgument = lookupQuery ? "(${table})" : (table ? databaseDomain.escapeIdentifier(table) : '')
                 String descriptionExpression = useLookup ?
@@ -887,14 +905,40 @@ class SQLDatabaseDomainImporter {
 
         log.trace(query)
 
-        PreparedStatement enumerationValuesStatement = connection.prepareStatement(query)
-        Map<String, String> enumerationValues = resultSetToList(enumerationValuesStatement.executeQuery()).first() as Map<String, String>
-
+        Map<String, String> enumerationValues
         Map<String, Map<String, String>> enumerationValuesMaps = [:]
-        enumerationValues.each {
-            final Map<String,String> valuesMap=databaseDomain.enumerationValuesToMapString(it.value)
-            enumerationValuesMaps[it.key] = valuesMap
-            log.debug("${it.key} : ${enumerationValuesMaps[it.key].toString()}")
+        try {
+            PreparedStatement enumerationValuesStatement = connection.prepareStatement(query)
+            enumerationValues = resultSetToList(enumerationValuesStatement.executeQuery()).first() as Map<String, String>
+            enumerationValues.each {
+                final Map<String,String> valuesMap=databaseDomain.enumerationValuesToMapString(it.value)
+                enumerationValuesMaps[it.key] = valuesMap
+                log.debug("${it.key} : ${enumerationValuesMaps[it.key].toString()}")
+            }
+        } catch (Exception exception) {
+            SQLDatabaseImportObserver observer = importParams.runObserver instanceof SQLDatabaseImportObserver ?
+                (SQLDatabaseImportObserver) importParams.runObserver : null
+            if (observer != null) {
+                lookupIdentifiersUsed.each { String identifier ->
+                    observer.failEnumerationLookup(identifier, "Enumeration lookup failed for ${identifier}: ${exception.message ?: exception.class.simpleName}")
+                }
+            }
+            throw exception
+        }
+
+        SQLDatabaseImportObserver observer = importParams.runObserver instanceof SQLDatabaseImportObserver ?
+            (SQLDatabaseImportObserver) importParams.runObserver : null
+        if (observer != null) {
+            enumerationColumns.each { DataElement column ->
+                String identifier = "${catalogName}.${schemaName}.${tableClass.label}.${column.label}"
+                if (enumerationValuesMaps.containsKey(column.label.toLowerCase())) {
+                    Map<String, String> values = enumerationValuesMaps[column.label.toLowerCase()]
+                    if (lookupIdentifiersUsed.contains(identifier)) {
+                        long matched = ((Number) values.values().count { String value -> value != null && !(value.equalsIgnoreCase('<null>') || value.equalsIgnoreCase('<blank>')) }).longValue()
+                        observer.recordEnumerationLookup(identifier, values.size(), matched)
+                    }
+                }
+            }
         }
         enumerationColumns.each {DataElement column ->
             DataType enumerationType = new DataType(label: "${databaseDomain.escapeIdentifier(schemaName)}.${databaseDomain.escapeIdentifier(tableClass.label)}.${databaseDomain.escapeIdentifier(column.label)}")

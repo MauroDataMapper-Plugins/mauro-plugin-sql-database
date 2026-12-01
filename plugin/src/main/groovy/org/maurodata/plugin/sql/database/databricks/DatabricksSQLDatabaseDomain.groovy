@@ -84,17 +84,19 @@ class DatabricksSQLDatabaseDomain extends SQLDatabaseDomain {
     }
 
     List<PreparedStatement>  queryForTables(Connection connection, String catalogName, List<String> schemaNames, List<String> excludeSchemaNames, List<String> excludeTablesLike,
-                                     List<String> includeTablesLike){
+                                     List<String> includeTablesLike, boolean includeViews){
         // Build query fragment for tables that we want to exclude
         String excludedTablesQueryFragment=''
-        excludeTablesLike.each {
+        excludeTablesLike?.each {
             excludedTablesQueryFragment += ' AND table_name not like ?'
         }
 
         String includedTablesQueryFragment = ''
         if( includeTablesLike!=null && !includeTablesLike.isEmpty()) {
-            " AND ("+includeTablesLike.collect { " table_name like ?" }.join(" OR ")+" )"
+            includedTablesQueryFragment = " AND ("+includeTablesLike.collect { " table_name like ?" }.join(" OR ")+" )"
         }
+
+        String viewTypeFilter = includeViews ? '' : " AND upper(table_type) NOT LIKE '%VIEW%'"
 
         String tableStatementQuery=
             """
@@ -103,6 +105,7 @@ class DatabricksSQLDatabaseDomain extends SQLDatabaseDomain {
                 AND (? = \'\' or array_contains(split(?, ","), table_schema))
                 and (? = \'\' or not array_contains(split(?, ","), table_schema))
                 and table_schema != \'information_schema\'
+                ${viewTypeFilter}
                 ${excludedTablesQueryFragment}
                 ${includedTablesQueryFragment}
                 ORDER BY table_schema, table_name
@@ -115,12 +118,12 @@ class DatabricksSQLDatabaseDomain extends SQLDatabaseDomain {
         tablesStatement.setString(4, excludeSchemaNames.join(','))
         tablesStatement.setString(5, excludeSchemaNames.join(','))
 
-        excludeTablesLike.eachWithIndex { namespace, idx ->
+        excludeTablesLike?.eachWithIndex { namespace, idx ->
             tablesStatement.setString(6+idx, "%$namespace%")
             log.debug "${6+idx} <- %$namespace%"
         }
 
-        includeTablesLike.eachWithIndex{String like, int idx ->
+        includeTablesLike?.eachWithIndex{String like, int idx ->
             tablesStatement.setString(6+excludeTablesLike.size()+idx, "%$like%")
             log.debug "${6+excludeTablesLike.size()+idx} <- %$like%"
         }
