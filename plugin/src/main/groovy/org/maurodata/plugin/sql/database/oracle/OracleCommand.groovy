@@ -29,14 +29,8 @@ class OracleCommand extends SQLRelationalDatabaseCommandSupport {
     @Option(names = ['--included-tables'], description = 'Include table names like', order = 13)
     List<String> includeTablesLike
 
-    @Option(names = ['-l', '--enum-lookup-adornment'], description = 'Adornment added to a column to denote it holds enumerable code values that may be looked up in a look up table to retrieve corresponding display names', order = 14)
-    List<String> enumLookupAdornment
-
     @Option(names = ['-g', '--enum-given-adornment'], description = 'Adornment added to a column to denote it holds enumerable code values', order = 15)
     List<String> enumGivenAdornment
-
-    @Option(names = ['-q', '--enum-lookup-table'], description = 'Enumeration display value lookup table details to look up display values for a column value via a lookup table. In the form of a comma list: <display>,<value>,<schema|table|view>. e.g. display,code_value,reference.code_value', order = 16)
-    String enumLookupTable
 
     @Option(names = ['-i', '--enum-ignore-column'], description = 'Exact match of column names to ignore when detecting enumerations', order = 17)
     List<String> enumIgnoreColumn
@@ -65,12 +59,13 @@ class OracleCommand extends SQLRelationalDatabaseCommandSupport {
             excludeSchemaNames: excludeSchemaNames,
             excludeTablesLike: excludeTablesLike,
             includeTablesLike: includeTablesLike,
-            enumLookupAdornment: enumLookupAdornment,
+            enumLookupRules: enumLookupRules,
             enumGivenAdornment: enumGivenAdornment,
             enumIgnoreColumn: enumIgnoreColumn,
             enumIgnoreColumnLike: enumIgnoreColumnLike,
-            enumLookupTable: enumLookupTable,
             yamlConfigPath: yamlConfigPath,
+            generateSummaryMetadata: !noGenerateSummaryMetadata,
+            tempDirectory: tempDirectory,
             runObserver: runSummary
         )
         OracleDatabaseDomainDataModelImporter importer = applicationContext.getBean(OracleDatabaseDomainDataModelImporter)

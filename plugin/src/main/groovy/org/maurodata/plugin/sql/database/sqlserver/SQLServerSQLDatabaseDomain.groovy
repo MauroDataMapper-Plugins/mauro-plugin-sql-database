@@ -17,6 +17,12 @@ import javax.sql.DataSource
 @CompileStatic
 class SQLServerSQLDatabaseDomain extends SQLDatabaseDomain {
 
+    @Override
+    boolean lookupQueryUsesSquareBracketIdentifiers() {
+        true
+    }
+
+
     // namespaces
     String getNAMESPACE(){SQLServerSQLDatabaseDomain.packageName}
 
@@ -559,6 +565,7 @@ ORDER BY (SELECT NULL)
     String countAll(){'count(*)'}
     String countColumn(String columnName) {"count(${escapeIdentifier(columnName)})"}
     String countDistinct(String columnName){"count(distinct ${escapeIdentifier(columnName)})"}
+    String maxStringLength(String columnName){"max(len(${escapeIdentifier(columnName)}))"}
     String min(String columnName){"min(${escapeIdentifier(columnName)})"}
     String max(String columnName){"max(${escapeIdentifier(columnName)})"}
     String concat(List items){items = items*.toString(); "concat(${items.join(', ')})"}
@@ -576,6 +583,27 @@ ORDER BY (SELECT NULL)
             ISNULL(
                 REPLACE(
                     LEFT(LTRIM(RTRIM(${valueExpression})), ${MAX_ENUMERATION_VALUE_LENGTH}),
+                    '\\0', '�'
+                ),
+                '<null>'
+            ),
+            ''
+        ),
+        '<blank>'
+    ),
+    '\\\\', '\\\\\\\\'
+)
+"""
+    }
+
+    @Override
+    String normaliseEnumerationLookupValueSql(String valueExpression){
+        """REPLACE(
+    ISNULL(
+        NULLIF(
+            ISNULL(
+                REPLACE(
+                    LTRIM(RTRIM(${valueExpression})),
                     '\\0', '�'
                 ),
                 '<null>'

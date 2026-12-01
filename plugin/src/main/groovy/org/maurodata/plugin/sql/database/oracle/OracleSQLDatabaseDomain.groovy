@@ -554,6 +554,30 @@ FROM dual
         """.toString()
     }
 
+    @Override
+    String normaliseEnumerationLookupValueSql(String valueExpression){
+        """\
+        REPLACE(
+            NVL(
+                NULLIF(
+                    NVL(
+                        TRANSLATE(
+                            TRIM(${valueExpression}),
+                            '\\0',
+                            '�'
+                        ),
+                        '<null>'
+                    ),
+                    ''
+                ),
+                '<blank>'
+            ),
+            '\\\\',
+            '\\\\\\\\'
+        )
+        """.toString()
+    }
+
     String centuryFromDate(String columnName){"floor(extract(year from ${escapeIdentifier(columnName)})/100)*100"}
     String decadeFromDate(String columnName){"floor(extract(year from ${escapeIdentifier(columnName)})/10)*10"}
     String yearFromDate(String columnName){"extract(year from ${escapeIdentifier(columnName)})"}

@@ -7,9 +7,9 @@ import picocli.CommandLine.Command
 
 /** Top-level command for the standalone SQL database cataloguer. */
 @Command(name = 'mauro-plugin-sql-database', description = [
-    'Catalogue metadata from supported relational databases.',
-    'Choose a dialect command to see its connection options.'
-], subcommands = [SQLServerCommand, OracleCommand, DatabricksCommand],
+    'Catalogue metadata from supported data sources.',
+    'Use catalogue with named typed connections, or choose a vendor-specific command.'
+], subcommands = [SourceCatalogueCommand, SQLServerCommand, OracleCommand, DatabricksCommand],
     mixinStandardHelpOptions = true, showAtFileInUsageHelp = true, usageHelpWidth = 180,
     sortOptions = true, sortSynopsis = false)
 class SQLDatabaseCommand implements Runnable {

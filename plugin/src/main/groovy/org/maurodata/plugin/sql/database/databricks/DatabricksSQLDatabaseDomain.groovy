@@ -32,7 +32,15 @@ class DatabricksSQLDatabaseDomain extends SQLDatabaseDomain {
 
         HikariConfig config = new HikariConfig()
 
-        config.setJdbcUrl(params.url as String)
+        config.setJdbcUrl(DatabricksConnectionUrl.build(
+            params.serverHostname as String,
+            params.port == null ? 443 : (params.port as Integer),
+            params.defaultSchema as String,
+            params.ssl as Boolean,
+            params.httpPath as String
+        ))
+        config.addDataSourceProperty('AuthMech', '3')
+        config.addDataSourceProperty('UID', 'token')
         config.addDataSourceProperty('PWD', params.accessToken)
         config.addDataSourceProperty('EnableArrow', '0')
         config.addDataSourceProperty('UseNativeQuery', '1')
@@ -414,6 +422,11 @@ class DatabricksSQLDatabaseDomain extends SQLDatabaseDomain {
 
     String normaliseEnumerationValueSql(String valueExpression){
         "replace(nvl(nullif(nvl(translate(trim(substr(${valueExpression}, 1, ${MAX_ENUMERATION_VALUE_LENGTH})), '\\0', '�'), '<null>'), ''), '<blank>'), '\\\\', '\\\\\\\\')"
+    }
+
+    @Override
+    String normaliseEnumerationLookupValueSql(String valueExpression){
+        "replace(nvl(nullif(nvl(translate(trim(${valueExpression}), '\\0', '�'), '<null>'), ''), '<blank>'), '\\\\', '\\\\\\\\')"
     }
 
     String centuryFromDate(String columnName){"floor(extract(year from ${escapeIdentifier(columnName)})/100)*100"}

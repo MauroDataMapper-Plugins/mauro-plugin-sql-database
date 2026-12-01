@@ -4,8 +4,14 @@ import picocli.CommandLine.Option
 
 /** Shared database-cataloguing options used by each dialect command. */
 abstract class SQLDatabaseCommandSupport extends SQLCommandSupport {
-    @Option(names = ['--catalog-as-datamodel'], description = 'Import the database catalog as a DataModel; otherwise import schemas as DataModels.', order = 5)
+    @Option(names = ['--catalog-as-datamodel'], description = 'Import the database catalog as a DataModel; otherwise import schemas as DataModels.', order = 6)
     Boolean catalogAsDataModel = true
+
+    @Option(names = ['--enum-lookup-rule'], description = [
+        'Repeatable lookup mapping: [schema=<regex>;][table=<regex>;]column=<regex>=>display,value,schema.table or display,value,SELECT/WITH query.',
+        'Selectors are case-insensitive whole-name regular expressions. Omit schema or table to match any; use \\; for a literal semicolon and quote the complete value in the shell.'
+    ], order = 19)
+    List<String> enumLookupRules = []
 
     @Option(names = ['--include-views'], negatable = true,
         description = 'Include views in the catalogue; disabled by default because reading them may be resource-intensive.',

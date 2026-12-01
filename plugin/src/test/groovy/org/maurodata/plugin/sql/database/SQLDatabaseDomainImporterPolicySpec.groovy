@@ -132,15 +132,18 @@ Clinical:
             escapeIdentifier(_) >> { String value -> value }
             normaliseEnumerationValueSql(_) >> { String value -> value }
             queryForEnumerationValues(*_) >> 'SELECT lookup values'
-            enumerationValuesToMapString(_) >> [A: 'Active', B: '<null>']
+            enumerationValuesToMapString(_) >> [A: 'Active', B: '<null>', '<null>': '<null>', '<blank>': '<blank>']
         }
         SQLDatabaseImportConfig config = new SQLDatabaseImportConfig(rules: [
             Clinical: [orders: [status_code: [
                 enumLookupTable: 'reference.status', enumDisplayColumn: 'label', enumCodeColumn: 'code'
             ]]]
         ])
+        EnumerationLookupResolver resolver = Stub() {
+            resolve(*_) >> [A: 'Active']
+        }
         SQLDatabaseDomainImporter importer = new SQLDatabaseDomainImporter(domain,
-            [runObserver: observer])
+            [runObserver: observer, lookupSourceRuntime: resolver])
         importer.importConfig = config
 
         DataElement status = new DataElement(label: 'status_code', dataType: new DataType(label: 'integer'))
@@ -161,8 +164,9 @@ Clinical:
         Connection connection = Stub() { prepareStatement(_) >> statement }
 
         when:
+        DataModel model = new DataModel(label: 'Clinical', dataTypes: [])
         importer.importEnumerationValues(connection, new SQLDatabaseDomainImporter.EnumerationColumns(
-            enumerationColumns: [status], dataModel: new DataModel(label: 'Clinical'), catalogName: 'catalog',
+            enumerationColumns: [status], dataModel: model, catalogName: 'catalog',
             schemaName: 'Clinical', tableClass: table))
 
         then:
@@ -170,6 +174,7 @@ Clinical:
         1 * observer.attemptEnumerationLookup('catalog.Clinical.orders.status_code')
         1 * observer.recordEnumerationLookup('catalog.Clinical.orders.status_code', 2, 1)
         0 * observer.failEnumerationLookup(_, _)
+        status.dataType.enumerationValues.collectEntries { [(it.key): it.value] } == [A: 'Active', B: 'B']
     }
 
     def 'CLI lookup rules match original identifiers, later rules win, and YAML overrides them'() {
@@ -215,18 +220,14 @@ Clinical:
         !yamlSettings.useLookup
     }
 
-    def 'lookup query rules retain WHERE clauses when passed to dialect SQL generation'() {
+    def 'lookup query rules preserve the complete filtered query for source execution'() {
         given:
         Path yaml = directory.resolve('query.yaml')
         Files.writeString(yaml, "'Clinical': {}")
-        List<String> dialectArguments = []
         SQLDatabaseDomain domain = Stub(SQLDatabaseDomain) {
-            escapeIdentifier(_) >> { String identifier -> "[${identifier}]" }
+            escapeIdentifier(_) >> { String identifier -> '[' + identifier + ']' }
             normaliseEnumerationValueSql(_) >> { String expression -> expression }
-            lookupCodeDescriptionSql(*_) >> { String display, String value, String table, String identifier ->
-                dialectArguments = [display, value, table, identifier]
-                "LOOKUP(${table})"
-            }
+            normaliseEnumerationLookupValueSql(_) >> { String expression -> expression }
         }
         def importer = new SQLDatabaseDomainImporter(domain, [yamlConfigPath: yaml.toString(), enumLookupRules: [
             'schema=Clinical;table=Orders;column=status_code=>label,code,SELECT label, code FROM reference.status WHERE active = 1'
@@ -243,17 +244,22 @@ Clinical:
 
         then:
         settings.useLookup
-        dialectArguments == [ '[label]', '[code]', '(SELECT label, code FROM reference.status WHERE active = 1)', '[status_code]' ]
-        expression == 'LOOKUP((SELECT label, code FROM reference.status WHERE active = 1))'
+        settings.table == 'SELECT label, code FROM reference.status WHERE active = 1'
+        SQLReadQueryValidator.validate(settings.table).contains('WHERE active = 1')
+        expression == '[status_code]'
     }
 
     def 'last matching CLI lookup rule drives enumeration and summary SQL through the importer'() {
         given:
         Map<String, Object> captured = [lookupTables: [], enumerationDescriptions: [], summaryDescriptions: [],
-            enumerationValues: [A: 'Rule Active', B: 'Rule Blocked'], summaryValues: [Active: 2L, Blocked: 1L]]
+            enumerationValues: [A: 'A', B: 'B'], summaryValues: [A: 2L, B: 1L]]
         SQLDatabaseDomain domain = enumerationQueryDomain(captured)
         SQLDatabaseImportObserver observer = Mock(SQLDatabaseImportObserver)
+        EnumerationLookupResolver resolver = Stub() {
+            resolve(*_) >> [A: 'Rule Active', B: 'Rule Blocked']
+        }
         SQLDatabaseDomainImporter importer = new SQLDatabaseDomainImporter(domain, [runObserver: observer,
+            lookupSourceRuntime: resolver,
             enumLookupRules: [
                 'column=status_code=>first_label,first_code,reference.first',
                 'schema=Clinical;table=Orders;column=status_code=>rule_label,rule_code,SELECT rule_label, rule_code FROM reference.status WHERE active = 1'
@@ -283,12 +289,9 @@ Clinical:
         selections.collectMany { it.enumerationColumns }*.label == ['Status_Code']
         status.dataType.dataTypeKind == DataType.DataTypeKind.ENUMERATION_TYPE
         status.dataType.enumerationValues.collectEntries { [(it.key): it.value] } == [A: 'Rule Active', B: 'Rule Blocked']
-        captured.lookupTables == [
-            '(SELECT rule_label, rule_code FROM reference.status WHERE active = 1)',
-            '(SELECT rule_label, rule_code FROM reference.status WHERE active = 1)'
-        ]
-        captured.enumerationDescriptions == ['LOOKUP((SELECT rule_label, rule_code FROM reference.status WHERE active = 1))']
-        captured.summaryDescriptions == ['LOOKUP((SELECT rule_label, rule_code FROM reference.status WHERE active = 1))']
+        captured.lookupTables == []
+        captured.enumerationDescriptions == ['status_code']
+        captured.summaryDescriptions == ['status_code']
         !status.summaryMetadata.isEmpty()
         1 * observer.registerEnumerationLookup('catalog.Clinical.Orders.Status_Code',
             'SELECT rule_label, rule_code FROM reference.status WHERE active = 1', true)
@@ -400,6 +403,7 @@ Clinical:
             isLOB(_) >> false
             escapeIdentifier(_) >> { String value -> value }
             normaliseEnumerationValueSql(_) >> { String value -> value }
+            normaliseEnumerationLookupValueSql(_) >> { String value -> value }
             lookupCodeDescriptionSql(*_) >> { String display, String value, String table, String identifier ->
                 captured.lookupTables << table
                 "LOOKUP(${table})"

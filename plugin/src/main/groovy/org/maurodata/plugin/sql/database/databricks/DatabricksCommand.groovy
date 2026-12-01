@@ -24,40 +24,46 @@ class DatabricksCommand extends SQLDatabaseCommandSupport {
         'and the same authentication will be used for all named catalogs.'], required = true, order = 1)
     List<String> databaseNames = []
 
-    @Option(names = ['-s', '--schema'], description = 'Schema name(s) to import', order = 6)
+    @Option(names = ['-s', '--schema'], description = 'Schema name(s) to import', order = 10)
     List<String> schemaNames = []
 
-    @Option(names = ['-r', '--excluded-schemas'], description = 'Schema name(s) to exclude', order = 7)
+    @Option(names = ['-r', '--excluded-schemas'], description = 'Schema name(s) to exclude', order = 11)
     List<String> excludeSchemaNames = []
 
-    @Option(names = ['-e', '--excluded-tables'], description = 'Ignore table names like', order = 8)
+    @Option(names = ['-e', '--excluded-tables'], description = 'Ignore table names like', order = 12)
     List<String> excludeTablesLike
 
-    @Option(names = ['--included-tables'], description = 'Include table names like', order = 9)
+    @Option(names = ['--included-tables'], description = 'Include table names like', order = 13)
     List<String> includeTablesLike
 
-    @Option(names = ['-l', '--enum-lookup-adornment'], description = 'Adornment added to a column to denote it holds enumerable code values that may be looked up in a look up table to retrieve corresponding display names', order = 10)
-    List<String> enumLookupAdornment
-
-    @Option(names = ['-g', '--enum-given-adornment'], description = 'Adornment added to a column to denote it holds enumerable code values', order = 11)
+    @Option(names = ['-g', '--enum-given-adornment'], description = 'Adornment added to a column to denote it holds enumerable code values', order = 14)
     List<String> enumGivenAdornment
 
-    @Option(names = ['-q', '--enum-lookup-table'], description = 'Enumeration display value lookup table details to look up display values for a column value via a lookup table. In the form of a comma list: <display>,<value>,<schema|table|view>. e.g. display,code_value,reference.code_value', order = 12)
-    String enumLookupTable
-
-    @Option(names = ['-i', '--enum-ignore-column'], description = 'Exact match of column names to ignore when detecting enumerations', order = 13)
+    @Option(names = ['-i', '--enum-ignore-column'], description = 'Exact match of column names to ignore when detecting enumerations', order = 15)
     List<String> enumIgnoreColumn
 
-    @Option(names = ['-j', '--enum-ignore-column-like'], description = 'Match using LIKE of column names to ignore when detecting enumerations', order = 14)
+    @Option(names = ['-j', '--enum-ignore-column-like'], description = 'Match using LIKE of column names to ignore when detecting enumerations', order = 16)
     List<String> enumIgnoreColumnLike
 
-    @Option(names = ['--yaml-config'], description = 'Vendor-targeted YAML import policy file', order = 15)
+    @Option(names = ['--yaml-config'], description = 'Vendor-targeted YAML import policy file', order = 17)
     String yamlConfigPath
 
-    @Option(names = ['-u', '--url'], description = 'Databricks connection URL', required = true, order = 2)
-    String url
+    @Option(names = ['--host'], description = 'Databricks server hostname', required = true, order = 2)
+    String serverHostname
 
-    @Option(names = ['-t', '--token'], description = 'Databricks access token', defaultValue = '${env:DATABRICKS_ACCESS_TOKEN}', required = true, order = 3)
+    @Option(names = ['--port'], description = 'Databricks port (default: 443)', defaultValue = '443', order = 7)
+    Integer port = 443
+
+    @Option(names = ['--http-path'], description = 'Databricks compute HTTP path', required = true, order = 3)
+    String httpPath
+
+    @Option(names = ['--default-schema'], description = 'Optional Databricks JDBC default schema', order = 8)
+    String defaultSchema
+
+    @Option(names = ['--ssl'], negatable = true, description = 'Override the Databricks JDBC SSL default', order = 9)
+    Boolean ssl
+
+    @Option(names = ['-t', '--token'], description = 'Databricks access token', defaultValue = '${env:DATABRICKS_ACCESS_TOKEN}', required = true, order = 4)
     String accessToken
 
     static void main(final String[] args) throws Throwable {
@@ -74,13 +80,18 @@ class DatabricksCommand extends SQLDatabaseCommandSupport {
             excludeSchemaNames: excludeSchemaNames,
             excludeTablesLike: excludeTablesLike,
             includeTablesLike: includeTablesLike,
-            enumLookupAdornment: enumLookupAdornment,
+            enumLookupRules: enumLookupRules,
             enumGivenAdornment: enumGivenAdornment,
             enumIgnoreColumn: enumIgnoreColumn,
             enumIgnoreColumnLike: enumIgnoreColumnLike,
-            enumLookupTable: enumLookupTable,
             yamlConfigPath: yamlConfigPath,
-            url: url,
+            generateSummaryMetadata: !noGenerateSummaryMetadata,
+            tempDirectory: tempDirectory,
+            serverHostname: serverHostname,
+            port: port,
+            httpPath: httpPath,
+            defaultSchema: defaultSchema,
+            ssl: ssl,
             accessToken: accessToken,
             runObserver: runSummary
         )
@@ -90,12 +101,6 @@ class DatabricksCommand extends SQLDatabaseCommandSupport {
 
     @Override
     protected String getSourceDescription() {
-        "Databricks catalog(s) ${databaseNames?.join(', ')} at ${jdbcHost(url)}"
-    }
-
-    private static String jdbcHost(String jdbcUrl) {
-        if (!jdbcUrl) return '(host not specified)'
-        def matcher = (jdbcUrl =~ /(?i)^jdbc:[^:]+:\/\/(?:[^\/@]*@)?([^\/:;?]+)/)
-        matcher.find() ? matcher.group(1) : '(host not parsed from URL)'
+        "Databricks catalog(s) ${databaseNames?.join(', ')} at ${serverHostname}:${port}"
     }
 }

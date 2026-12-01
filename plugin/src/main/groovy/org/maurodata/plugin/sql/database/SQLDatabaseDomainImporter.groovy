@@ -11,6 +11,8 @@ import org.maurodata.domain.facet.SummaryMetadata
 import org.maurodata.domain.facet.SummaryMetadataReport
 import org.maurodata.domain.facet.SummaryMetadataType
 import org.maurodata.domain.model.AdministeredItem
+import org.maurodata.plugin.sql.database.source.LookupSourceRuntime
+import org.maurodata.plugin.sql.database.EnumerationLookupResolver
 
 import groovy.json.JsonBuilder
 import groovy.transform.CompileStatic
@@ -41,10 +43,66 @@ class SQLDatabaseDomainImporter {
     final Map<String,Object> importParams
     final Map<Object,String> originalDatabaseIdentifiers = [:]
     SQLDatabaseImportConfig importConfig = new SQLDatabaseImportConfig()
+    final List<SQLDatabaseEnumLookupRule> enumLookupRules
 
     SQLDatabaseDomainImporter(final SQLDatabaseDomain databaseDomain, final Map<String,Object> importParams){
         this.databaseDomain=databaseDomain
         this.importParams=importParams
+        this.enumLookupRules = SQLDatabaseEnumLookupRule.parseAll(importParams.enumLookupRules as List<String>)
+    }
+
+    private SQLDatabaseEnumLookupRule lookupRuleFor(String schemaName, DataClass tableClass, DataElement column) {
+        String tableIdentifier
+        String columnIdentifier
+        synchronized (originalDatabaseIdentifiers) {
+            tableIdentifier = originalDatabaseIdentifiers.get(tableClass) ?: tableClass.label
+            columnIdentifier = originalDatabaseIdentifiers.get(column) ?: column.label
+        }
+        List<SQLDatabaseEnumLookupRule> matching = enumLookupRules.findAll { SQLDatabaseEnumLookupRule rule ->
+            rule.matches(schemaName, tableIdentifier, columnIdentifier)
+        }
+        matching ? matching.last() : null
+    }
+
+    Map<String, Object> lookupSettings(String schemaName, DataClass tableClass, DataElement column,
+                                       Map<String, Object> configured = null) {
+        Map<String, Object> yaml = configured ?: importConfig.options(schemaName, tableClass.label, column.label)
+        SQLDatabaseEnumLookupRule rule = lookupRuleFor(schemaName, tableClass, column)
+        String display = (yaml.enumDisplayColumn ?: rule?.displayColumn) as String
+        String value = (yaml.enumCodeColumn ?: rule?.valueColumn) as String
+        String table = (yaml.enumLookupTable ?: rule?.lookupTable) as String
+        boolean yamlLookupConfigured = yaml.enumLookupTable && yaml.enumDisplayColumn && yaml.enumCodeColumn
+        boolean enabled = yaml.enumLookupEnabled != false
+        [display: display, value: value, table: table, enabled: enabled,
+         useLookup: enabled && display && value && table && (rule != null || yamlLookupConfigured), rule: rule]
+    }
+
+    private static boolean isLookupQuery(String table) {
+        table != null && table ==~ /(?is)^\s*(select|with)\b.*/
+    }
+
+    private static String stripLookupQueryTerminator(String query) {
+        query?.replaceFirst(/;\s*$/, '')?.trim()
+    }
+
+    String lookupDescriptionExpression(Map<String, Object> lookup, String columnIdentifier) {
+        String escapedColumn = databaseDomain.escapeIdentifier(columnIdentifier)
+        lookup.useLookup ? databaseDomain.normaliseEnumerationLookupValueSql(escapedColumn) :
+            databaseDomain.normaliseEnumerationValueSql(escapedColumn)
+    }
+
+    private static boolean isMissingLookupCode(String code) {
+        code == null || code.equalsIgnoreCase('<null>') || code.equalsIgnoreCase('<blank>')
+    }
+
+    private Map<String, String> resolveLookupMap(Connection sourceConnection, String catalogName,
+                                                 Map<String, Object> lookup) {
+        if (!(lookup.useLookup as boolean)) return [:]
+        EnumerationLookupResolver resolver = importParams.lookupSourceRuntime instanceof EnumerationLookupResolver ?
+            (EnumerationLookupResolver) importParams.lookupSourceRuntime :
+            new LookupSourceRuntime('source', null, null, [:], catalogName)
+        resolver.resolve(sourceConnection, databaseDomain, catalogName, lookup.table as String,
+            lookup.display as String, lookup.value as String)
     }
 
     List<DataModel> importDomain() {
@@ -341,33 +399,35 @@ class SQLDatabaseDomainImporter {
                 log.debug 'done enumerationColumns'
             }
 
-            // Import summary metadata for enumeration values and dates/numbers
-            List<SummaryMetadataForEnumerations> summaryMetadataForEnumerations=determineImportSummaryMetadataForEnumerations(databaseName, schemaName, tableDataClass)
-            if(!summaryMetadataForEnumerations.isEmpty()) {
-                log.info "Import summary metadata for enumeration values in chunks of ${summaryMetadataForEnumerations.size()}"
-                summaryMetadataForEnumerations.parallelStream().forEach { SummaryMetadataForEnumerations it ->
-                    try (Connection threadConnection = getConnection(dataSource)) {
-                        importSummaryMetadataForEnumerations(threadConnection, it)
-                    } catch (Exception exception) {
-                        //exception.printStackTrace()
-                        log.error exception.message
+            // Summary histograms are optional; row and distinct counts remain available for quality scores.
+            if (importParams.generateSummaryMetadata != false) {
+                List<SummaryMetadataForEnumerations> summaryMetadataForEnumerations=determineImportSummaryMetadataForEnumerations(databaseName, schemaName, tableDataClass)
+                if(!summaryMetadataForEnumerations.isEmpty()) {
+                    log.info "Import summary metadata for enumeration values in chunks of ${summaryMetadataForEnumerations.size()}"
+                    summaryMetadataForEnumerations.parallelStream().forEach { SummaryMetadataForEnumerations it ->
+                        try (Connection threadConnection = getConnection(dataSource)) {
+                            importSummaryMetadataForEnumerations(threadConnection, it)
+                        } catch (Exception exception) {
+                            //exception.printStackTrace()
+                            log.error exception.message
+                        }
                     }
+                    log.debug 'done summaryMetadataForEnumerations'
                 }
-                log.debug 'done summaryMetadataForEnumerations'
-            }
 
-            List<SummaryMetadataForDatesAndNumbers> summaryMetadataForDatesAndNumbers=determineImportSummaryMetadataForDatesAndNumbers(databaseName, schemaName, tableDataClass)
-            if(!summaryMetadataForDatesAndNumbers.isEmpty()) {
-                log.info "Import summary metadata for dates/numbers in chunks of ${summaryMetadataForDatesAndNumbers.size()}"
-                summaryMetadataForDatesAndNumbers.parallelStream().forEach { SummaryMetadataForDatesAndNumbers it ->
-                    try (Connection threadConnection = getConnection(dataSource)) {
-                        importSummaryMetadataForDatesAndNumbers(threadConnection, it)
-                    } catch (Exception exception) {
-                        //exception.printStackTrace()
-                        log.error exception.message
+                List<SummaryMetadataForDatesAndNumbers> summaryMetadataForDatesAndNumbers=determineImportSummaryMetadataForDatesAndNumbers(databaseName, schemaName, tableDataClass)
+                if(!summaryMetadataForDatesAndNumbers.isEmpty()) {
+                    log.info "Import summary metadata for dates/numbers in chunks of ${summaryMetadataForDatesAndNumbers.size()}"
+                    summaryMetadataForDatesAndNumbers.parallelStream().forEach { SummaryMetadataForDatesAndNumbers it ->
+                        try (Connection threadConnection = getConnection(dataSource)) {
+                            importSummaryMetadataForDatesAndNumbers(threadConnection, it)
+                        } catch (Exception exception) {
+                            //exception.printStackTrace()
+                            log.error exception.message
+                        }
                     }
+                    log.debug 'done summaryMetadataForDatesAndNumbers'
                 }
-                log.debug 'done summaryMetadataForDatesAndNumbers'
             }
 
 
@@ -378,17 +438,19 @@ class SQLDatabaseDomainImporter {
             tableDataClass.dataElements.parallelStream().forEach { DataElement dataElement ->
                 final Metadata suggestionIndexMetaData=getMetadata(dataElement.metadata,EXPLORER_NAMESPACE,'suggestionIndex')
                 if(suggestionIndexMetaData==null)  {
-                    // Use the distinct count and the number of rows to create a basic measure of entropy - and this will become the suggestionIndex
-                    // imbalance would be 1.0-entropy, but it would be such a crude measure, there is no reason to include it.
+                    // Use distinct and row counts when histograms are disabled or not available.
 
                     final Metadata distinctValuesCount=getMetadata(dataElement.metadata,EXPLORER_NAMESPACE,'distinctValuesCount')
                     final Metadata rowCount=getMetadata(dataElement.metadata,EXPLORER_NAMESPACE,'rowCount')
 
                     if(distinctValuesCount!=null && rowCount!=null) {
                         final float entropy=calculateBasicEntropy(Long.parseLong(distinctValuesCount.value,10), Long.parseLong(rowCount.value,10))
+                        final float imbalance=1.0f-entropy
+                        final double suggestionIndex=Math.round((0.6D * entropy + 0.4D * (1.0D - imbalance)) * 100) / 100.0D
 
                         addMetadata(dataElement,new Metadata(namespace: EXPLORER_NAMESPACE, key: 'entropy', value: entropy))
-                        addMetadata(dataElement,new Metadata(namespace: EXPLORER_NAMESPACE, key: 'suggestionIndex', value: entropy))
+                        addMetadata(dataElement,new Metadata(namespace: EXPLORER_NAMESPACE, key: 'imbalance', value: imbalance))
+                        addMetadata(dataElement,new Metadata(namespace: EXPLORER_NAMESPACE, key: 'suggestionIndex', value: suggestionIndex))
                     }
                 }
             }
@@ -625,6 +687,10 @@ class SQLDatabaseDomainImporter {
                     queryComponents << databaseDomain.valueExpressionAsLabel(databaseDomain.countDistinct(originalDatabaseIdentifiers.get(countIdentifier)), '__count_identifier')
                 }
                 queryComponents.addAll(dataElements.findAll {!isLOB(it) }.collect { DataElement it -> String columnName = originalDatabaseIdentifiers.get(it);  databaseDomain.valueExpressionAsLabel(databaseDomain.countDistinct(columnName), columnName.toLowerCase())})
+                queryComponents.addAll(dataElements.findAll { isString(it) && !isLOB(it) }.collect { DataElement it ->
+                    String columnName = originalDatabaseIdentifiers.get(it)
+                    databaseDomain.valueExpressionAsLabel(databaseDomain.maxStringLength(columnName), columnName.toLowerCase() + '_max_len')
+                })
                 queryComponents.addAll(dataElements.findAll {isDateOrTime(it) || isNumeric(it) }.collect { DataElement it -> String columnName = originalDatabaseIdentifiers.get(it); "${databaseDomain.valueExpressionAsLabel(databaseDomain.min(columnName),columnName.toLowerCase() + '_min')}, ${databaseDomain.valueExpressionAsLabel(databaseDomain.max(columnName),columnName.toLowerCase() + '_max')}" as String})
                 queryComponents.addAll(
                     dataElements.findAll {!isLOB(it) }.collect
@@ -680,6 +746,10 @@ class SQLDatabaseDomainImporter {
                 addMetadata(dataElement, new Metadata(namespace: EXPLORER_NAMESPACE, key: 'distinctValuesCount', value: counts[columnName.toLowerCase()]))
                 addMetadata(dataElement, new Metadata(namespace: EXPLORER_NAMESPACE, key: 'rowCount', value: counts['__count_all']))
                 addMetadata(dataElement, new Metadata(namespace: EXPLORER_NAMESPACE, key: 'notNullValuesCount', value: counts[(columnName.toLowerCase() + '_not_null')]))
+                if (isString(dataElement) && !isLOB(dataElement)) {
+                    Object maximumLength = counts[(columnName.toLowerCase() + '_max_len')]
+                    addMetadata(dataElement, new Metadata(namespace: databaseDomain.getNAMESPACE(), key: 'max_string_length', value: maximumLength == null ? 0L : maximumLength))
+                }
             }
         }
         dataElements.findAll {isDateOrTime(it) || isNumeric(it)}.each {DataElement dataElement ->
@@ -708,27 +778,11 @@ class SQLDatabaseDomainImporter {
         tableClass.dataElements.each {DataElement column ->
             boolean isEnumerationColumn = false
             Map<String, Object> options = importConfig.options(schemaName, tableClass.label, column.label)
+            SQLDatabaseEnumLookupRule lookupRule = lookupRuleFor(schemaName, tableClass, column)
+            if (lookupRule != null) isEnumerationColumn = true
 
-            // Does the column end with an enumLookupAdornment or enumGivenAdornment
-            (importParams.enumLookupAdornment as List<String>)?.each { if(column.label.toLowerCase().endsWith(it.toLowerCase())) {isEnumerationColumn = true } }
-
-            if(!isEnumerationColumn) {
-                (importParams.enumGivenAdornment as List<String>)?.each {
-                    if (column.label.toLowerCase().endsWith(it.toLowerCase())) {
-                        isEnumerationColumn = true
-                    }
-                }
-            }
-
-            // If we've identified a column that could be an enumerated code and it is an integer of some kind
-            // we accept a string version of the same column
-            if(!isEnumerationColumn) {
-                (importParams.enumLookupAdornment as List<String>)
-                    ?.each {
-                        if (tableClass.dataElements.label.contains(column.label.toLowerCase() + it.toLowerCase()) && isString(column)) {
-                            isEnumerationColumn = true
-                        }
-                    }
+            (importParams.enumGivenAdornment as List<String>)?.each {
+                if (column.label.toLowerCase().endsWith(it.toLowerCase())) isEnumerationColumn = true
             }
 
             Metadata distinctValuesMetadata=column.metadata.find {it.key == 'distinct_values_count'}
@@ -832,45 +886,23 @@ class SQLDatabaseDomainImporter {
         String schemaName=ec.schemaName
         DataClass tableClass=ec.tableClass
 
-        // Lookup table SQL parameters
-
-        String lookup_display=null,lookup_value=null,lookup_table=null
-        if(importParams.enumLookupTable!=null) {
-            final StringTokenizer st=new StringTokenizer(importParams.enumLookupTable as String,",")
-            if(st.countTokens()==3)  {
-                lookup_display=st.nextToken().trim()
-                lookup_value=st.nextToken().trim()
-                lookup_table=st.nextToken().trim()
-
-                if(lookup_display==null || lookup_display.isEmpty() || lookup_value==null || lookup_value.isEmpty() || lookup_table==null || lookup_table.isEmpty()) {
-                    lookup_display=null
-                    lookup_table=null
-                    lookup_value=null
-                }
-            }
-        }
-
         Set<String> lookupIdentifiersUsed = Collections.synchronizedSet(new LinkedHashSet<String>())
+        Map<String, Map<String, String>> lookupMappings = new LinkedHashMap<>()
         List<String> subqueries = enumerationColumns.collect {DataElement column ->
             synchronized (originalDatabaseIdentifiers) {
 
                 Map<String, Object> configured = importConfig.options(schemaName, tableClass.label, column.label)
-                String display = (configured.enumDisplayColumn ?: lookup_display) as String
-                String value = (configured.enumCodeColumn ?: lookup_value) as String
-                String table = (configured.enumLookupTable ?: lookup_table) as String
-                boolean lookupQuery = table != null && table ==~ /(?is)^\s*(select|with)\b.*/
-                if (lookupQuery) table = table.replaceFirst(/;\s*$/, '').trim()
+                Map<String, Object> lookup = lookupSettings(schemaName, tableClass, column, configured)
+                String display = lookup.display as String
+                String value = lookup.value as String
+                String table = lookup.table as String
+                boolean lookupQuery = isLookupQuery(table)
+                if (lookupQuery) table = stripLookupQueryTerminator(table)
 
                 String columnName = originalDatabaseIdentifiers.get(column)
-
-                boolean useLookup=false
-
-                if(display!=null && value!=null && table!=null && isInteger(column))
-                {
-                    (importParams.enumLookupAdornment as List<String>).each { if(column.label.toLowerCase().endsWith(it.toLowerCase())) {useLookup = true} }
-                }
-                if (configured.enumLookupTable && configured.enumDisplayColumn && configured.enumCodeColumn) useLookup = true
-                if (configured.enumLookupEnabled == false) useLookup = false
+                boolean useLookup = lookup.useLookup as boolean
+                if (useLookup) lookupMappings[column.label.toLowerCase(Locale.ROOT)] =
+                    resolveLookupMap(connection, catalogName, lookup)
 
                 SQLDatabaseImportObserver observer = importParams.runObserver instanceof SQLDatabaseImportObserver ?
                     (SQLDatabaseImportObserver) importParams.runObserver : null
@@ -883,18 +915,16 @@ class SQLDatabaseDomainImporter {
                     }
                 }
 
-                String lookupTableArgument = lookupQuery ? "(${table})" : (table ? databaseDomain.escapeIdentifier(table) : '')
-                String descriptionExpression = useLookup ?
-                    databaseDomain.normaliseEnumerationValueSql(databaseDomain.lookupCodeDescriptionSql(
-                        databaseDomain.escapeIdentifier(display), databaseDomain.escapeIdentifier(value), lookupTableArgument,
-                        databaseDomain.escapeIdentifier(columnName))) : databaseDomain.normaliseEnumerationValueSql(columnName)
+                String descriptionExpression = lookupDescriptionExpression(lookup, columnName)
 
+                String codeValueExpression = useLookup ? databaseDomain.normaliseEnumerationLookupValueSql(columnName) :
+                    databaseDomain.normaliseEnumerationValueSql(columnName)
                 databaseDomain.queryForEnumerationValues(
                     catalogName,
                     schemaName,
                     originalDatabaseIdentifiers.get(tableClass),
                     originalDatabaseIdentifiers.get(column),
-                    databaseDomain.normaliseEnumerationValueSql(columnName),
+                    codeValueExpression,
                     descriptionExpression,
                     databaseDomain.getMAX_ENUMERATION_VALUES()
                 )
@@ -911,7 +941,17 @@ class SQLDatabaseDomainImporter {
             PreparedStatement enumerationValuesStatement = connection.prepareStatement(query)
             enumerationValues = resultSetToList(enumerationValuesStatement.executeQuery()).first() as Map<String, String>
             enumerationValues.each {
-                final Map<String,String> valuesMap=databaseDomain.enumerationValuesToMapString(it.value)
+                Map<String,String> valuesMap=databaseDomain.enumerationValuesToMapString(it.value)
+                Map<String, String> lookupMapping = lookupMappings[it.key]
+                if (lookupMapping != null) {
+                    Map<String, String> mappedValues = new LinkedHashMap<>()
+                    valuesMap.each { String code, String description ->
+                        if (!isMissingLookupCode(code)) {
+                            mappedValues[code] = lookupMapping.containsKey(code) ? lookupMapping[code] : code
+                        }
+                    }
+                    valuesMap = mappedValues
+                }
                 enumerationValuesMaps[it.key] = valuesMap
                 log.debug("${it.key} : ${enumerationValuesMaps[it.key].toString()}")
             }
@@ -934,14 +974,18 @@ class SQLDatabaseDomainImporter {
                 if (enumerationValuesMaps.containsKey(column.label.toLowerCase())) {
                     Map<String, String> values = enumerationValuesMaps[column.label.toLowerCase()]
                     if (lookupIdentifiersUsed.contains(identifier)) {
-                        long matched = ((Number) values.values().count { String value -> value != null && !(value.equalsIgnoreCase('<null>') || value.equalsIgnoreCase('<blank>')) }).longValue()
-                        observer.recordEnumerationLookup(identifier, values.size(), matched)
+                        Map<String, String> lookupMapping = lookupMappings[column.label.toLowerCase()]
+                        long checked = ((Number) values.keySet().count { String code -> !isMissingLookupCode(code) }).longValue()
+                        long matched = ((Number) values.keySet().count { String code ->
+                            !isMissingLookupCode(code) && lookupMapping?.containsKey(code)
+                        }).longValue()
+                        observer.recordEnumerationLookup(identifier, checked, matched)
                     }
                 }
             }
         }
         enumerationColumns.each {DataElement column ->
-            DataType enumerationType = new DataType(label: "${databaseDomain.escapeIdentifier(schemaName)}.${databaseDomain.escapeIdentifier(tableClass.label)}.${databaseDomain.escapeIdentifier(column.label)}")
+            DataType enumerationType = new DataType(label: databaseDomain.enumerationTypeLabel(schemaName, tableClass.label, column.label))
             enumerationType.domainType = DataType.DataTypeKind.ENUMERATION_TYPE
             enumerationValuesMaps[column.label.toLowerCase()].eachWithIndex{String key, String value, int idx ->
                 String str = key.toString().replaceAll("[^\\p{Print}]", "�")
@@ -1019,45 +1063,25 @@ class SQLDatabaseDomainImporter {
 
         if (!enumerationColumns) return
 
-        // Lookup table SQL parameters
-
-        String lookup_display=null,lookup_value=null,lookup_table=null
-        if(importParams.enumLookupTable!=null) {
-            final StringTokenizer st=new StringTokenizer(importParams.enumLookupTable as String,",")
-            if(st.countTokens()==3) {
-                lookup_display=st.nextToken().trim()
-                lookup_value=st.nextToken().trim()
-                lookup_table=st.nextToken().trim()
-
-                if(lookup_display==null || lookup_display.isEmpty() || lookup_value==null || lookup_value.isEmpty() || lookup_table==null || lookup_table.isEmpty()) {
-                    lookup_display=null
-                    lookup_table=null
-                    lookup_value=null
-                }
-            }
-        }
-
+        Map<String, Map<String, String>> lookupMappings = new LinkedHashMap<>()
         List<String> subqueries = enumerationColumns.collect {DataElement column ->
             synchronized (originalDatabaseIdentifiers) {
 
                 String columnName = originalDatabaseIdentifiers.get(column)
-                String columnNameEscaped = databaseDomain.escapeIdentifier(columnName)
-
-                boolean useLookup=false
-
-                if(lookup_display!=null) {
-                    (importParams.enumLookupAdornment as List<String>)?.each { if(column.label.toLowerCase().endsWith(it.toLowerCase())) {useLookup = true} }
+                Map<String, Object> configured = importConfig.options(schemaName, tableClass.label, column.label)
+                Map<String, Object> lookup = lookupSettings(schemaName, tableClass, column, configured)
+                if (lookup.useLookup as boolean) {
+                    lookupMappings[column.label.toLowerCase(Locale.ROOT)] =
+                        resolveLookupMap(connection, catalogName, lookup)
                 }
+                String description = lookupDescriptionExpression(lookup, columnName)
 
                 databaseDomain.queryForSummaryMetadataForEnumerations(
                     catalogName,
                     schemaName,
                     originalDatabaseIdentifiers.get(tableClass),
                     columnName,
-                    useLookup?
-                        databaseDomain.normaliseEnumerationValueSql(databaseDomain.lookupCodeDescriptionSql(databaseDomain.escapeIdentifier(lookup_display),databaseDomain.escapeIdentifier(lookup_value),databaseDomain.escapeIdentifier(lookup_table),columnNameEscaped))
-                        :
-                        databaseDomain.normaliseEnumerationValueSql(columnNameEscaped),
+                    description,
                     databaseDomain.greatest(databaseDomain.countColumn(columnName),"${databaseDomain.getSUMMARY_METADATA_FLOOR()}"),
                     databaseDomain.getMAX_ENUMERATION_VALUES()
                 )
@@ -1070,6 +1094,20 @@ class SQLDatabaseDomainImporter {
 
         PreparedStatement summaryMetadataStatement = connection.prepareStatement(query)
         Map<String, String> summaryMetadataJson = resultSetToList(summaryMetadataStatement.executeQuery()).first() as Map<String, String>
+        lookupMappings.each { String columnLabel, Map<String, String> lookupMapping ->
+            String report = summaryMetadataJson[columnLabel]
+            if (report) {
+                Map<String, Long> sourceCounts = databaseDomain.enumerationSummaryMetadataValuesToMapLong(report)
+                Map<String, Long> displayCounts = new LinkedHashMap<>()
+                sourceCounts.each { String code, Long count ->
+                    if (!isMissingLookupCode(code)) {
+                        String display = lookupMapping.containsKey(code) ? lookupMapping[code] : code
+                        displayCounts[display] = (displayCounts[display] ?: 0L) + count
+                    }
+                }
+                summaryMetadataJson[columnLabel] = new JsonBuilder(displayCounts).toString()
+            }
+        }
 
         enumerationColumns.each {
             String reportValueFromQuery=summaryMetadataJson[it.label.toLowerCase()]
@@ -1376,7 +1414,7 @@ class SQLDatabaseDomainImporter {
                             final long minLong = Long.parseLong(minValue, 10)
                             final long maxLong = Long.parseLong(maxValue, 10)
 
-                            final long interval = maxLong - maxLong
+                            final long interval = maxLong - minLong
 
                             long distinctValuesCountLong
                             if (distinctValuesCount) {
@@ -1478,9 +1516,14 @@ class SQLDatabaseDomainImporter {
     Functions for getting data bin intervals
      */
     static long makeBinInterval(final long distinctValuesCount,final long lowest_value, final long highest_value) {
-        long numberOfBins = (long) Math.max(3,Math.min(8,Math.ceil(Math.log10(distinctValuesCount))))
+        long numberOfBins = (long) Math.max(3,Math.min(10,Math.ceil(Math.log10(distinctValuesCount))))
         long binInterval=makeLowestIntervalValueForBin((highest_value-lowest_value).intdiv(numberOfBins))
         if(binInterval<=0){binInterval=1}
+        while (highest_value > lowest_value && Math.ceil((highest_value - lowest_value) / (double) binInterval) > 10) {
+            double digits = Math.max(0.0D, Math.floor(Math.log10((double) binInterval)) - 1)
+            long multiplier = Math.max(1L, (long) Math.pow(10, digits))
+            binInterval = (binInterval.intdiv(multiplier) + 1L) * multiplier
+        }
         return binInterval
     }
 

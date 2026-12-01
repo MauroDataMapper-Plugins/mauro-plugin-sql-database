@@ -7,7 +7,7 @@ import spock.lang.Specification
 
 class SQLServerCommandSpec extends Specification {
 
-    def 'CLI help exposes the vendor-targeted YAML policy option'() {
+    def 'CLI help exposes YAML, output structure, and scoped enumeration lookup options'() {
         given:
         StringWriter output = new StringWriter()
 
@@ -17,6 +17,12 @@ class SQLServerCommandSpec extends Specification {
         then:
         output.toString().contains('--yaml-config')
         output.toString().contains('Vendor-targeted YAML import policy file')
+        output.toString().contains('--output-model-structure')
+        output.toString().contains('VERSIONED_FOLDER')
+        output.toString().contains('--enum-lookup-rule')
+        output.toString().contains('schema=<regex>')
+        !output.toString().contains('--enum-lookup-adornment')
+        !output.toString().contains('--enum-lookup-table')
     }
 
     def 'SQL Server CLI exposes and forwards the datasource authentication and connection options'() {
@@ -29,7 +35,9 @@ class SQLServerCommandSpec extends Specification {
         when:
         commandLine.parseArgs('-d', 'metadata_simple', '-o', 'sqlserver-test-output.json',
             '--authentication-scheme', 'ntlm', '--integrated-security', '--ssl', '--domain', 'EXAMPLE',
-            '--server-instance', 'SQLEXPRESS', '--include-views')
+            '--server-instance', 'SQLEXPRESS', '--include-views',
+            '--output-model-structure', 'VERSIONED_FOLDER', '--enum-lookup-rule',
+            'schema=Clinical;table=Person;column=status_code=>label,code,reference.status')
 
         then:
         help.toString().contains('--authentication-scheme')
@@ -45,6 +53,8 @@ class SQLServerCommandSpec extends Specification {
         command.domain == 'EXAMPLE'
         command.serverInstance == 'SQLEXPRESS'
         command.includeViews
+        command.outputModelStructure == 'VERSIONED_FOLDER'
+        command.enumLookupRules == ['schema=Clinical;table=Person;column=status_code=>label,code,reference.status']
 
         when:
         SQLServerCommand excludedViewsCommand = new SQLServerCommand()
@@ -61,7 +71,9 @@ class SQLServerCommandSpec extends Specification {
             new CommandLine(command).usage(new PrintWriter(output))
             output.toString().contains('--log-file') &&
                 output.toString().contains('--quiet') &&
-                output.toString().contains('--summary')
+                output.toString().contains('--summary') &&
+                output.toString().contains('--enum-lookup-rule') &&
+                output.toString().contains('--output-model-structure')
         }
     }
 
@@ -95,7 +107,7 @@ class SQLServerCommandSpec extends Specification {
         [
             [new SQLServerCommand(), ['-d', '-o']],
             [new OracleCommand(), ['-d', '-o']],
-            [new DatabricksCommand(), ['-c', '-u', '-t', '-o']]
+            [new DatabricksCommand(), ['-c', '--host', '--http-path', '-t', '-o']]
         ].every { List entry ->
             StringWriter output = new StringWriter()
             new CommandLine(entry[0]).usage(new PrintWriter(output))
