@@ -57,7 +57,7 @@ class SQLDatabaseDomainImporterPolicySpec extends Specification {
     description:
       enumeration: false
 ''')
-        def importer = importer(yaml, [enumGivenAdornment: [], enumLookupAdornment: []])
+        def importer = importer(yaml, [enumGivenAdornment: []])
 
         when:
         def found = selections(importer, [:]).collectMany { it.enumerationColumns }*.label
@@ -140,7 +140,7 @@ Clinical:
             ]]]
         ])
         SQLDatabaseDomainImporter importer = new SQLDatabaseDomainImporter(domain,
-            [runObserver: observer, enumLookupAdornment: [], enumLookupTable: null])
+            [runObserver: observer])
         importer.importConfig = config
 
         DataElement status = new DataElement(label: 'status_code', dataType: new DataType(label: 'integer'))
@@ -170,5 +170,277 @@ Clinical:
         1 * observer.attemptEnumerationLookup('catalog.Clinical.orders.status_code')
         1 * observer.recordEnumerationLookup('catalog.Clinical.orders.status_code', 2, 1)
         0 * observer.failEnumerationLookup(_, _)
+    }
+
+    def 'CLI lookup rules match original identifiers, later rules win, and YAML overrides them'() {
+        given:
+        Path yaml = directory.resolve('empty.yaml')
+        Files.writeString(yaml, "'Clinical': {}")
+        def importer = importer(yaml, [enumLookupRules: [
+            'column=status_code=>first_label,first_code,reference.first',
+            'table=orders;column=status_code=>second_label,second_code,SELECT second_label, second_code FROM reference.status WHERE enabled = 1'
+        ]])
+        DataElement status = new DataElement(label: 'Status_Code', dataType: new DataType(label: 'VARCHAR'),
+            metadata: [new Metadata(key: 'distinct_values_count', value: '120')])
+        DataClass table = new DataClass(label: 'Orders', dataElements: [status])
+        importer.originalDatabaseIdentifiers.put(table, 'orders')
+        importer.originalDatabaseIdentifiers.put(status, 'status_code')
+
+        when: 'a matching command-line rule explicitly selects the high-cardinality column'
+        List<String> found = importer.determineImportEnumerationColumns(new DataModel(label: 'Clinical'), 'catalog', 'Clinical', table)
+            .collectMany { it.enumerationColumns }*.label
+        Map<String, Object> cliSettings = importer.lookupSettings('Clinical', table, status)
+
+        then:
+        found == ['Status_Code']
+        cliSettings.display == 'second_label'
+        cliSettings.value == 'second_code'
+        cliSettings.table == 'SELECT second_label, second_code FROM reference.status WHERE enabled = 1'
+        cliSettings.useLookup
+
+        when: 'YAML provides overlapping values'
+        importer.importConfig = new SQLDatabaseImportConfig(rules: [
+            Clinical: [Orders: [Status_Code: [
+                enumDisplayColumn: 'yaml_label', enumCodeColumn: 'yaml_code',
+                enumLookupTable: 'SELECT yaml_label, yaml_code FROM reference.status WHERE active = 1',
+                enumLookupEnabled: false
+            ]]]
+        ])
+        Map<String, Object> yamlSettings = importer.lookupSettings('Clinical', table, status)
+
+        then:
+        yamlSettings.display == 'yaml_label'
+        yamlSettings.value == 'yaml_code'
+        yamlSettings.table == 'SELECT yaml_label, yaml_code FROM reference.status WHERE active = 1'
+        !yamlSettings.useLookup
+    }
+
+    def 'lookup query rules retain WHERE clauses when passed to dialect SQL generation'() {
+        given:
+        Path yaml = directory.resolve('query.yaml')
+        Files.writeString(yaml, "'Clinical': {}")
+        List<String> dialectArguments = []
+        SQLDatabaseDomain domain = Stub(SQLDatabaseDomain) {
+            escapeIdentifier(_) >> { String identifier -> "[${identifier}]" }
+            normaliseEnumerationValueSql(_) >> { String expression -> expression }
+            lookupCodeDescriptionSql(*_) >> { String display, String value, String table, String identifier ->
+                dialectArguments = [display, value, table, identifier]
+                "LOOKUP(${table})"
+            }
+        }
+        def importer = new SQLDatabaseDomainImporter(domain, [yamlConfigPath: yaml.toString(), enumLookupRules: [
+            'schema=Clinical;table=Orders;column=status_code=>label,code,SELECT label, code FROM reference.status WHERE active = 1'
+        ]])
+        importer.importConfig = new SQLDatabaseImportConfig(rules: [:])
+        DataElement status = new DataElement(label: 'Status_Code', dataType: new DataType(label: 'VARCHAR'))
+        DataClass table = new DataClass(label: 'Orders', dataElements: [status])
+        importer.originalDatabaseIdentifiers.put(table, 'Orders')
+        importer.originalDatabaseIdentifiers.put(status, 'status_code')
+
+        when:
+        Map<String, Object> settings = importer.lookupSettings('Clinical', table, status)
+        String expression = importer.lookupDescriptionExpression(settings, 'status_code')
+
+        then:
+        settings.useLookup
+        dialectArguments == [ '[label]', '[code]', '(SELECT label, code FROM reference.status WHERE active = 1)', '[status_code]' ]
+        expression == 'LOOKUP((SELECT label, code FROM reference.status WHERE active = 1))'
+    }
+
+    def 'last matching CLI lookup rule drives enumeration and summary SQL through the importer'() {
+        given:
+        Map<String, Object> captured = [lookupTables: [], enumerationDescriptions: [], summaryDescriptions: [],
+            enumerationValues: [A: 'Rule Active', B: 'Rule Blocked'], summaryValues: [Active: 2L, Blocked: 1L]]
+        SQLDatabaseDomain domain = enumerationQueryDomain(captured)
+        SQLDatabaseImportObserver observer = Mock(SQLDatabaseImportObserver)
+        SQLDatabaseDomainImporter importer = new SQLDatabaseDomainImporter(domain, [runObserver: observer,
+            enumLookupRules: [
+                'column=status_code=>first_label,first_code,reference.first',
+                'schema=Clinical;table=Orders;column=status_code=>rule_label,rule_code,SELECT rule_label, rule_code FROM reference.status WHERE active = 1'
+            ]])
+        importer.importConfig = new SQLDatabaseImportConfig(rules: [:])
+        DataElement status = new DataElement(label: 'Status_Code', dataType: new DataType(label: 'VARCHAR'), metadata: [
+            new Metadata(key: 'distinct_values_count', value: '2'),
+            new Metadata(key: 'notNullValuesCount', value: '9'),
+            new Metadata(key: 'rowCount', value: '12')
+        ])
+        DataClass table = new DataClass(label: 'Orders', dataElements: [status])
+        DataModel dataModel = new DataModel(label: 'Clinical')
+        importer.originalDatabaseIdentifiers.put(table, 'Orders')
+        importer.originalDatabaseIdentifiers.put(status, 'status_code')
+        Connection connection = enumerationQueryConnection(
+            ['status_code'], ['ignored enumeration result'], ['status_code'], ['{"status_code":"{\\"Active\\":2,\\"Blocked\\":1}"}'])
+
+        when:
+        List<SQLDatabaseDomainImporter.EnumerationColumns> selections = importer.determineImportEnumerationColumns(dataModel, 'catalog', 'Clinical', table)
+        importer.importEnumerationValues(connection, new SQLDatabaseDomainImporter.EnumerationColumns(
+            enumerationColumns: selections.collectMany { it.enumerationColumns }, dataModel: dataModel,
+            catalogName: 'catalog', schemaName: 'Clinical', tableClass: table))
+        importer.importSummaryMetadataForEnumerations(connection, new SQLDatabaseDomainImporter.SummaryMetadataForEnumerations(
+            enumerationColumns: [status], catalogName: 'catalog', schemaName: 'Clinical', tableClass: table))
+
+        then:
+        selections.collectMany { it.enumerationColumns }*.label == ['Status_Code']
+        status.dataType.dataTypeKind == DataType.DataTypeKind.ENUMERATION_TYPE
+        status.dataType.enumerationValues.collectEntries { [(it.key): it.value] } == [A: 'Rule Active', B: 'Rule Blocked']
+        captured.lookupTables == [
+            '(SELECT rule_label, rule_code FROM reference.status WHERE active = 1)',
+            '(SELECT rule_label, rule_code FROM reference.status WHERE active = 1)'
+        ]
+        captured.enumerationDescriptions == ['LOOKUP((SELECT rule_label, rule_code FROM reference.status WHERE active = 1))']
+        captured.summaryDescriptions == ['LOOKUP((SELECT rule_label, rule_code FROM reference.status WHERE active = 1))']
+        !status.summaryMetadata.isEmpty()
+        1 * observer.registerEnumerationLookup('catalog.Clinical.Orders.Status_Code',
+            'SELECT rule_label, rule_code FROM reference.status WHERE active = 1', true)
+        1 * observer.attemptEnumerationLookup('catalog.Clinical.Orders.Status_Code')
+        1 * observer.recordEnumerationLookup('catalog.Clinical.Orders.Status_Code', 2, 2)
+        0 * observer.failEnumerationLookup(_, _)
+    }
+
+    def 'YAML can disable lookup without removing the rule-selected enumeration, and can explicitly veto it'() {
+        given:
+        Map<String, Object> captured = [lookupTables: [], enumerationDescriptions: [], summaryDescriptions: [],
+            enumerationValues: [A: 'A', B: 'B'], summaryValues: [:]]
+        SQLDatabaseDomain domain = enumerationQueryDomain(captured)
+        SQLDatabaseImportObserver observer = Mock(SQLDatabaseImportObserver)
+        SQLDatabaseDomainImporter importer = new SQLDatabaseDomainImporter(domain, [runObserver: observer,
+            enumLookupRules: ['column=status_code=>cli_label,cli_code,reference.cli_status']])
+        importer.importConfig = new SQLDatabaseImportConfig(rules: [
+            Clinical: [Orders: [Status_Code: [
+                enumDisplayColumn: 'yaml_label', enumCodeColumn: 'yaml_code',
+                enumLookupTable: 'SELECT yaml_label, yaml_code FROM reference.status WHERE active = 1',
+                enumLookupEnabled: false
+            ]]]
+        ])
+        DataElement status = new DataElement(label: 'Status_Code', dataType: new DataType(label: 'VARCHAR'), metadata: [
+            new Metadata(key: 'distinct_values_count', value: '120')
+        ])
+        DataClass table = new DataClass(label: 'Orders', dataElements: [status])
+        DataModel dataModel = new DataModel(label: 'Clinical')
+        importer.originalDatabaseIdentifiers.put(table, 'Orders')
+        importer.originalDatabaseIdentifiers.put(status, 'status_code')
+        Connection connection = enumerationQueryConnection(['status_code'], ['ignored enumeration result'])
+
+        when:
+        List<SQLDatabaseDomainImporter.EnumerationColumns> selections = importer.determineImportEnumerationColumns(dataModel, 'catalog', 'Clinical', table)
+        importer.importEnumerationValues(connection, new SQLDatabaseDomainImporter.EnumerationColumns(
+            enumerationColumns: selections.collectMany { it.enumerationColumns }, dataModel: dataModel,
+            catalogName: 'catalog', schemaName: 'Clinical', tableClass: table))
+
+        then:
+        selections.collectMany { it.enumerationColumns }*.label == ['Status_Code']
+        status.dataType.dataTypeKind == DataType.DataTypeKind.ENUMERATION_TYPE
+        status.dataType.enumerationValues.collectEntries { [(it.key): it.value] } == [A: 'A', B: 'B']
+        captured.lookupTables.empty
+        captured.enumerationDescriptions == ['status_code']
+        1 * observer.registerEnumerationLookup('catalog.Clinical.Orders.Status_Code',
+            'SELECT yaml_label, yaml_code FROM reference.status WHERE active = 1', false)
+        0 * observer.attemptEnumerationLookup(_)
+        0 * observer.recordEnumerationLookup(_, _, _)
+        0 * observer.failEnumerationLookup(_, _)
+
+        when: 'YAML explicitly marks the column as not enumerated'
+        importer.importConfig = new SQLDatabaseImportConfig(rules: [
+            Clinical: [Orders: [Status_Code: [enumeration: false, enumLookupEnabled: false]]]
+        ])
+
+        then:
+        importer.determineImportEnumerationColumns(dataModel, 'catalog', 'Clinical', table).collectMany { it.enumerationColumns }.empty
+    }
+
+    def 'lookup-rule candidates still pass through near-unique profile checks'() {
+        given:
+        Path yaml = directory.resolve('quality.yaml')
+        Files.writeString(yaml, "'Clinical': {}")
+        def importer = importer(yaml, [enumLookupRules: ['column=status_code=>label,code,reference.status']])
+        DataElement status = new DataElement(label: 'Status_Code', dataType: new DataType(label: 'VARCHAR'), metadata: [
+            new Metadata(key: 'distinct_values_count', value: '3'),
+            new Metadata(key: 'notNullValuesCount', value: '3'),
+            new Metadata(key: 'rowCount', value: '3')
+        ])
+        DataClass table = new DataClass(label: 'Orders', dataElements: [status])
+
+        when:
+        List<SQLDatabaseDomainImporter.EnumerationColumns> selections = importer.determineImportEnumerationColumns(
+            new DataModel(label: 'Clinical'), 'catalog', 'Clinical', table)
+
+        then:
+        selections.collectMany { it.enumerationColumns }.empty
+    }
+
+    def 'enum-ignore still excludes a column matched by a lookup rule'() {
+        given:
+        Path yaml = directory.resolve('ignore.yaml')
+        Files.writeString(yaml, "'Clinical': {}")
+        def importer = importer(yaml, [enumLookupRules: ['column=status_code=>label,code,reference.status'], enumIgnoreColumn: ['Status_Code']])
+        DataElement status = new DataElement(label: 'Status_Code', dataType: new DataType(label: 'VARCHAR'), metadata: [
+            new Metadata(key: 'distinct_values_count', value: '2'),
+            new Metadata(key: 'notNullValuesCount', value: '9'),
+            new Metadata(key: 'rowCount', value: '12')
+        ])
+        DataClass table = new DataClass(label: 'Orders', dataElements: [status])
+
+        when:
+        List<SQLDatabaseDomainImporter.EnumerationColumns> selections = importer.determineImportEnumerationColumns(
+            new DataModel(label: 'Clinical'), 'catalog', 'Clinical', table)
+
+        then:
+        selections.collectMany { it.enumerationColumns }.empty
+    }
+
+    private SQLDatabaseDomain enumerationQueryDomain(Map<String, Object> captured) {
+        Stub(SQLDatabaseDomain) {
+            getNAMESPACE() >> 'test.namespace'
+            isString(_) >> true
+            isInteger(_) >> false
+            isDecimal(_) >> false
+            isDate(_) >> false
+            isDateTime(_) >> false
+            isTime(_) >> false
+            isLOB(_) >> false
+            escapeIdentifier(_) >> { String value -> value }
+            normaliseEnumerationValueSql(_) >> { String value -> value }
+            lookupCodeDescriptionSql(*_) >> { String display, String value, String table, String identifier ->
+                captured.lookupTables << table
+                "LOOKUP(${table})"
+            }
+            queryForEnumerationValues(*_) >> { String catalog, String schema, String table, String column, String code, String description, long max ->
+                captured.enumerationDescriptions << description
+                'ENUMERATION_QUERY'
+            }
+            queryForSummaryMetadataForEnumerations(*_) >> { String catalog, String schema, String table, String column, String description, String count, long max ->
+                captured.summaryDescriptions << description
+                'SUMMARY_QUERY'
+            }
+            enumerationValuesToMapString(_) >> { captured.enumerationValues }
+            enumerationSummaryMetadataValuesToMapLong(_) >> { captured.summaryValues }
+            countColumn(_) >> { String column -> "COUNT(${column})" }
+            greatest(_, _) >> { String left, String right -> "GREATEST(${left}, ${right})" }
+        }
+    }
+
+    private Connection enumerationQueryConnection(List<String> enumerationColumns, List<String> enumerationValues,
+                                                  List<String> summaryColumns = null, List<String> summaryValues = null) {
+        PreparedStatement enumerationStatement = Stub() {
+            executeQuery() >> resultSet(enumerationColumns, enumerationValues)
+        }
+        PreparedStatement summaryStatement = Stub() {
+            executeQuery() >> resultSet(summaryColumns ?: enumerationColumns, summaryValues ?: enumerationValues)
+        }
+        Stub(Connection) {
+            prepareStatement(_) >>> [enumerationStatement, summaryStatement]
+        }
+    }
+
+    private ResultSet resultSet(List<String> columns, List<String> values) {
+        ResultSetMetaData metadata = Stub() {
+            getColumnCount() >> columns.size()
+            getColumnName(_) >> { int index -> columns[index - 1] }
+        }
+        Stub(ResultSet) {
+            getMetaData() >> metadata
+            next() >>> [true, false]
+            getObject(_) >> { int index -> values[index - 1] }
+        }
     }
 }
