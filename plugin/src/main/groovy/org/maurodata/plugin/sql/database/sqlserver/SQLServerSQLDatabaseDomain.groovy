@@ -17,6 +17,12 @@ import javax.sql.DataSource
 @CompileStatic
 class SQLServerSQLDatabaseDomain extends SQLDatabaseDomain {
 
+    @Override
+    boolean lookupQueryUsesSquareBracketIdentifiers() {
+        true
+    }
+
+
     // namespaces
     String getNAMESPACE(){SQLServerSQLDatabaseDomain.packageName}
 
@@ -152,7 +158,7 @@ class SQLServerSQLDatabaseDomain extends SQLDatabaseDomain {
         schemaStatement
     }
 
-    List<PreparedStatement> queryForTables(Connection connection, String catalogName, List<String> schemaNames, List<String> excludeSchemaNames, List<String> excludeTablesLike, List<String> includeTablesLike){
+    List<PreparedStatement> queryForTables(Connection connection, String catalogName, List<String> schemaNames, List<String> excludeSchemaNames, List<String> excludeTablesLike, List<String> includeTablesLike, boolean includeViews){
         final StringBuilder sb=new StringBuilder(384)
         final StringBuilder sb2=new StringBuilder(384)
 
@@ -197,17 +203,19 @@ class SQLServerSQLDatabaseDomain extends SQLDatabaseDomain {
         excludeTablesLike?.forEach { namespace -> tablesStatementTables.setString(paramIndex++, "%${namespace}%")}
         includeTablesLike?.forEach{String like -> tablesStatementTables.setString(paramIndex++, "%${like}%")}
 
-        PreparedStatement tablesStatementViews = connection.prepareStatement(sb2.toString())
+        List<PreparedStatement> statements = [tablesStatementTables]
+        if (includeViews) {
+            PreparedStatement tablesStatementViews = connection.prepareStatement(sb2.toString())
+            paramIndex = 1
+            tablesStatementViews.setString(paramIndex++, catalogName)
+            schemaNames.forEach { String schema -> tablesStatementViews.setString(paramIndex++, schema) }
+            excludeSchemaNames.forEach { String schema -> tablesStatementViews.setString(paramIndex++, schema) }
+            excludeTablesLike?.forEach { namespace -> tablesStatementViews.setString(paramIndex++, "%${namespace}%") }
+            includeTablesLike?.forEach { String like -> tablesStatementViews.setString(paramIndex++, "%${like}%") }
+            statements << tablesStatementViews
+        }
 
-        paramIndex = 1
-        // 2
-        tablesStatementViews.setString(paramIndex++, catalogName); log.debug("catalog: ${catalogName}")
-        schemaNames.forEach { String schema -> tablesStatementViews.setString(paramIndex++, schema); log.debug("schema: ${schema}")}
-        excludeSchemaNames.forEach { String schema -> tablesStatementViews.setString(paramIndex++, schema); log.debug("not schema: ${schema}")}
-        excludeTablesLike?.forEach { namespace -> tablesStatementViews.setString(paramIndex++, "%${namespace}%"); log.debug("not table: %${namespace}%")}
-        includeTablesLike?.forEach{String like -> tablesStatementViews.setString(paramIndex++, "%${like}%"); log.debug("table: %${like}%")}
-
-        return [tablesStatementTables,tablesStatementViews] as List<PreparedStatement>
+        statements
     }
 
     boolean canReadTable(Connection connection, String catalogName, String schemaName, String tableName){
@@ -557,6 +565,7 @@ ORDER BY (SELECT NULL)
     String countAll(){'count(*)'}
     String countColumn(String columnName) {"count(${escapeIdentifier(columnName)})"}
     String countDistinct(String columnName){"count(distinct ${escapeIdentifier(columnName)})"}
+    String maxStringLength(String columnName){"max(len(${escapeIdentifier(columnName)}))"}
     String min(String columnName){"min(${escapeIdentifier(columnName)})"}
     String max(String columnName){"max(${escapeIdentifier(columnName)})"}
     String concat(List items){items = items*.toString(); "concat(${items.join(', ')})"}
@@ -574,6 +583,27 @@ ORDER BY (SELECT NULL)
             ISNULL(
                 REPLACE(
                     LEFT(LTRIM(RTRIM(${valueExpression})), ${MAX_ENUMERATION_VALUE_LENGTH}),
+                    '\\0', '�'
+                ),
+                '<null>'
+            ),
+            ''
+        ),
+        '<blank>'
+    ),
+    '\\\\', '\\\\\\\\'
+)
+"""
+    }
+
+    @Override
+    String normaliseEnumerationLookupValueSql(String valueExpression){
+        """REPLACE(
+    ISNULL(
+        NULLIF(
+            ISNULL(
+                REPLACE(
+                    LTRIM(RTRIM(${valueExpression})),
                     '\\0', '�'
                 ),
                 '<null>'

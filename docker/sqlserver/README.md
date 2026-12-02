@@ -28,10 +28,21 @@ Changed database context to 'metadata_simple'.
 .....
 ```
 
-# To run from the command line
+# To run the shared catalogue command
 
-Command line / run configurations
+From the repository root, create a named SQL Server connection file:
 
 ```bash
-./gradlew :cli:runSqlServer --args='-d metadata_simple -u sa -p "YourStrong!Passw0rd" -o sqlserver.json'
+cat > connections.local.yaml <<'YAML'
+connections:
+  local-sqlserver:
+    type: sqlserver
+    settings:
+      host: localhost
+      port: 1433
+      database: metadata_simple
+      username: sa
+      password: "YourStrong!Passw0rd"
+YAML
+./gradlew :cli:run --args='catalogue --connections connections.local.yaml --source local-sqlserver --output sqlserver.json'
 ```

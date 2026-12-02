@@ -32,7 +32,15 @@ class DatabricksSQLDatabaseDomain extends SQLDatabaseDomain {
 
         HikariConfig config = new HikariConfig()
 
-        config.setJdbcUrl(params.url as String)
+        config.setJdbcUrl(DatabricksConnectionUrl.build(
+            params.serverHostname as String,
+            params.port == null ? 443 : (params.port as Integer),
+            params.defaultSchema as String,
+            params.ssl as Boolean,
+            params.httpPath as String
+        ))
+        config.addDataSourceProperty('AuthMech', '3')
+        config.addDataSourceProperty('UID', 'token')
         config.addDataSourceProperty('PWD', params.accessToken)
         config.addDataSourceProperty('EnableArrow', '0')
         config.addDataSourceProperty('UseNativeQuery', '1')
@@ -84,17 +92,19 @@ class DatabricksSQLDatabaseDomain extends SQLDatabaseDomain {
     }
 
     List<PreparedStatement>  queryForTables(Connection connection, String catalogName, List<String> schemaNames, List<String> excludeSchemaNames, List<String> excludeTablesLike,
-                                     List<String> includeTablesLike){
+                                     List<String> includeTablesLike, boolean includeViews){
         // Build query fragment for tables that we want to exclude
         String excludedTablesQueryFragment=''
-        excludeTablesLike.each {
+        excludeTablesLike?.each {
             excludedTablesQueryFragment += ' AND table_name not like ?'
         }
 
         String includedTablesQueryFragment = ''
         if( includeTablesLike!=null && !includeTablesLike.isEmpty()) {
-            " AND ("+includeTablesLike.collect { " table_name like ?" }.join(" OR ")+" )"
+            includedTablesQueryFragment = " AND ("+includeTablesLike.collect { " table_name like ?" }.join(" OR ")+" )"
         }
+
+        String viewTypeFilter = includeViews ? '' : " AND upper(table_type) NOT LIKE '%VIEW%'"
 
         String tableStatementQuery=
             """
@@ -103,6 +113,7 @@ class DatabricksSQLDatabaseDomain extends SQLDatabaseDomain {
                 AND (? = \'\' or array_contains(split(?, ","), table_schema))
                 and (? = \'\' or not array_contains(split(?, ","), table_schema))
                 and table_schema != \'information_schema\'
+                ${viewTypeFilter}
                 ${excludedTablesQueryFragment}
                 ${includedTablesQueryFragment}
                 ORDER BY table_schema, table_name
@@ -115,12 +126,12 @@ class DatabricksSQLDatabaseDomain extends SQLDatabaseDomain {
         tablesStatement.setString(4, excludeSchemaNames.join(','))
         tablesStatement.setString(5, excludeSchemaNames.join(','))
 
-        excludeTablesLike.eachWithIndex { namespace, idx ->
+        excludeTablesLike?.eachWithIndex { namespace, idx ->
             tablesStatement.setString(6+idx, "%$namespace%")
             log.debug "${6+idx} <- %$namespace%"
         }
 
-        includeTablesLike.eachWithIndex{String like, int idx ->
+        includeTablesLike?.eachWithIndex{String like, int idx ->
             tablesStatement.setString(6+excludeTablesLike.size()+idx, "%$like%")
             log.debug "${6+excludeTablesLike.size()+idx} <- %$like%"
         }
@@ -411,6 +422,11 @@ class DatabricksSQLDatabaseDomain extends SQLDatabaseDomain {
 
     String normaliseEnumerationValueSql(String valueExpression){
         "replace(nvl(nullif(nvl(translate(trim(substr(${valueExpression}, 1, ${MAX_ENUMERATION_VALUE_LENGTH})), '\\0', '�'), '<null>'), ''), '<blank>'), '\\\\', '\\\\\\\\')"
+    }
+
+    @Override
+    String normaliseEnumerationLookupValueSql(String valueExpression){
+        "replace(nvl(nullif(nvl(translate(trim(${valueExpression}), '\\0', '�'), '<null>'), ''), '<blank>'), '\\\\', '\\\\\\\\')"
     }
 
     String centuryFromDate(String columnName){"floor(extract(year from ${escapeIdentifier(columnName)})/100)*100"}

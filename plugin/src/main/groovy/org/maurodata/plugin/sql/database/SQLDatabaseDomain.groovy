@@ -4,6 +4,8 @@ import groovy.transform.CompileStatic
 
 import java.sql.Connection
 import java.sql.PreparedStatement
+import java.sql.ResultSet
+import java.sql.SQLException
 import javax.sql.DataSource
 
 @CompileStatic
@@ -11,6 +13,11 @@ abstract class SQLDatabaseDomain {
 
     // namespaces
     abstract String getNAMESPACE()
+
+    boolean lookupQueryUsesSquareBracketIdentifiers() {
+        false
+    }
+
 
     // Settings
     int getACCEPT_ENUMERATION_VALUES() {
@@ -48,13 +55,26 @@ abstract class SQLDatabaseDomain {
 
     abstract boolean canReadTable(Connection connection, String catalogName, String schemaName, String tableName)
 
+    /** Checks metadata for an exact relation without executing a data query. */
+    boolean relationExists(Connection connection, String catalogName, String schemaName, String tableName) throws SQLException {
+        ResultSet tables = connection.metaData.getTables(catalogName, schemaName, tableName, null)
+        try {
+            while (tables.next()) {
+                if (tables.getString('TABLE_NAME')?.equalsIgnoreCase(tableName)) return true
+            }
+            false
+        } finally {
+            tables.close()
+        }
+    }
+
     // Querying
     abstract PreparedStatement queryForCatalogs(Connection connection, String catalogName)
 
     abstract PreparedStatement queryForSchema(Connection connection, String catalogName, List<String> schemaNames = [], List<String> excludeSchemaNames = [])
 
     abstract List<PreparedStatement> queryForTables(Connection connection, String catalogName, List<String> schemaNames, List<String> excludeSchemaNames,
-                                              List<String> excludeTablesLike, List<String> includeTablesLike)
+                                              List<String> excludeTablesLike, List<String> includeTablesLike, boolean includeViews)
 
     abstract PreparedStatement queryForColumns(Connection connection, String catalogName, List<String> schemaNames, List<String> excludeSchemaNames,
                                                List<String> excludeTablesLike, List<String> includeTablesLike)
@@ -111,6 +131,14 @@ abstract class SQLDatabaseDomain {
         "count(distinct ${escapeIdentifier(columnName)})"
     }
 
+    String maxStringLength(String columnName) {
+        "max(length(${escapeIdentifier(columnName)}))"
+    }
+
+    String enumerationTypeLabel(String schemaName, String tableLabel, String columnLabel) {
+        "${escapeIdentifier(schemaName)}.${escapeIdentifier(tableLabel)}.${escapeIdentifier(columnLabel)}"
+    }
+
     String min(String columnName) {
         "min(${escapeIdentifier(columnName)})"
     }
@@ -132,6 +160,11 @@ abstract class SQLDatabaseDomain {
     abstract String greatest(final String a, final String b)
 
     abstract String normaliseEnumerationValueSql(String valueExpression)
+
+    /** Normalizes lookup codes without applying the ordinary enumeration value length limit. */
+    String normaliseEnumerationLookupValueSql(String valueExpression) {
+        normaliseEnumerationValueSql(valueExpression)
+    }
 
     abstract String centuryFromDate(String columnName)
 

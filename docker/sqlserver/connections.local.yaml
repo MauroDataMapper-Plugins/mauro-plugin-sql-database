@@ -1,0 +1,9 @@
+connections:
+  local-sqlserver:
+    type: sqlserver
+    settings:
+      host: localhost
+      port: 1433
+      database: metadata_simple
+      username: sa
+      password: "YourStrong!Passw0rd"

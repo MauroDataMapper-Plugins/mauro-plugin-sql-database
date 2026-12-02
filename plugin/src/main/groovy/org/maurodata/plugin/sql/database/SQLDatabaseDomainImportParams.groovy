@@ -6,8 +6,31 @@ import org.maurodata.plugin.importer.config.ImportParameterConfig
 
 import groovy.transform.AutoClone
 
+import java.nio.file.Path
+
 @AutoClone
 class SQLDatabaseDomainImportParams extends ImportParameters {
+
+    /** Optional observer used by command-line clients to collect run-level lookup details. */
+    SQLDatabaseImportObserver runObserver
+
+    @ImportParameterConfig(displayName = 'Generate summary metadata', order = 14, optional = true,
+        group = @ImportGroupConfig(name = 'Source', order = 1),
+        description = ['Generate enumeration and date/numeric summary histograms; quality scores are retained when disabled'])
+    Boolean generateSummaryMetadata = true
+
+    @ImportParameterConfig(displayName = 'Temporary directory', order = 15, optional = true,
+        group = @ImportGroupConfig(name = 'Source', order = 1),
+        description = ['Directory for temporary and transitional files required by the selected source'])
+    Path tempDirectory
+
+    @ImportParameterConfig(
+        displayName = 'Enumeration lookup rules',
+        order = 9,
+        optional = true,
+        group = @ImportGroupConfig(name = 'Source', order = 1),
+        description = ['Repeatable mapping from schema/table/column regex selectors to display,value,lookup table or SELECT/WITH query'])
+    List<String> enumLookupRules = []
 
     @ImportParameterConfig(displayName = 'Vendor-targeted YAML import configuration', order = 12, optional = true,
         group = @ImportGroupConfig(name = 'Source', order = 1),
@@ -39,6 +62,18 @@ class SQLDatabaseDomainImportParams extends ImportParameters {
         description = ['Import catalogs (databases, service names) as datamodels (alternative is to import schemas as datamodels']
     )
     Boolean catalogAsDataModel = true
+
+    @ImportParameterConfig(
+        displayName = 'Include views',
+        order = 13,
+        optional = true,
+        group = @ImportGroupConfig(
+            name = 'Source',
+            order = 1
+        ),
+        description = ['Include database views in the catalogue. Disabled by default because querying views for metadata and summaries can be resource-intensive.']
+    )
+    Boolean includeViews = false
 
     @ImportParameterConfig(
         displayName = 'Schemas',
@@ -89,18 +124,6 @@ class SQLDatabaseDomainImportParams extends ImportParameters {
     List<String> includeTablesLike = []
 
     @ImportParameterConfig(
-        displayName = 'Enumeration lookup adornment',
-        order = 7,
-        optional = true,
-        group = @ImportGroupConfig(
-            name = 'Source',
-            order = 1
-        ),
-        description = ['Adornment added to a column to denote it holds enumerable code values that also may be looked up in a look up table to retrieve corresponding display names. e.g. _CD']
-    )
-    List<String> enumLookupAdornment = []
-
-    @ImportParameterConfig(
         displayName = 'Enumeration given adornment',
         order = 8,
         optional = true,
@@ -111,19 +134,6 @@ class SQLDatabaseDomainImportParams extends ImportParameters {
         description = ['Adornment added to a column to denote it holds enumerable code values. e.g. _IND _TZ']
     )
     List<String> enumGivenAdornment = []
-
-    @ImportParameterConfig(
-        displayName = 'Enumeration display value lookup table details',
-        order = 9,
-        optional = true,
-        group = @ImportGroupConfig(
-            name = 'Source',
-            order = 1
-        ),
-        description = ['Table details to use to look up display values for a column value, in the form of a comma list: <display>,<value>,<schema|table|view>. e.g. display,code_value,reference.code_value. The column value must be an integer.']
-    )
-    String enumLookupTable
-
 
     @ImportParameterConfig(
         displayName = 'Enumeration ignore columns',

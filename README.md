@@ -1,83 +1,241 @@
 # mauro-plugin-sql-database
 
-Available as a plugin for mauro-micronaut and also as a CLI tool.
+**A shared cataloguing capability for information held in data environments.**
+
+Data teams work with information held across many systems and formats. This
+project helps them create consistent descriptions of the data available in
+those environments, so people can understand what exists before deciding what
+they may want to request.
+
+The cataloguer is used by the people who manage data, not directly by
+researchers. Its Mauro-format output is processed by a companion tool, being
+developed alongside this one, into a user interface for browsing descriptions.
+Researchers can use that interface to consider what may be relevant and follow
+the environment's established process to request an extract. The same approach
+can be used to describe extracts once they are available, helping people
+understand what an extract contains and where it came from.
+
+The cataloguer describes data in place; it does not deliver extracts or make
+access decisions. Those remain with the relevant environment and its existing
+governance processes.
+
+## Why Mauro format
+
+Mauro provides a carefully structured way to describe data, with accompanying
+tools and user interfaces for maintaining, linking and browsing those
+descriptions. Using Mauro format gives the cataloguer an established way to
+represent information about data and connect it with the wider catalogue
+experience, rather than creating a format that would need its own ecosystem.
+See the [Mauro Data Mapper introduction](https://maurodatamapper.github.io/about/introduction/)
+for more about its approach.
+
+## Examples of catalogue views
+
+These examples show how descriptions can help people explore the contents of a
+dataset and understand how related information connects.
+
+### Exploring field summaries
+
+The graphs show example distributions for date fields, giving a quick view of
+how values are spread across years or decades.
+
+![Example distribution of activation dates by year](./Activationdate.png)
+
+![Example distribution of condition era end dates by decade](./Condition_Era_End_Date.png)
+
+![Example distribution of dates of birth by year](./DOB.png)
+
+### Following relationships between data descriptions
+
+This dataflow illustrates how related descriptions can be connected and
+followed across source and target datasets.
+
+![Dataflow connecting related fields across source and target data descriptions](./dataflow.png)
+
+## Built around current practice
+
+Data managers, engineers and analysts already work across a range of systems
+and file formats. SQL Server, Oracle, Databricks and CSV are examples supported
+today; the focus is a consistent cataloguing process that can accommodate the
+technologies teams use and evolve as those environments change.
+
+Recent work has brought these source types under one shared workflow. Common
+cataloguing behaviour is handled consistently while each source provides the
+connection and discovery details it needs. This creates a foundation for
+describing both source datasets and extracts using the same approach.
+
+Organisations use data in different ways and have different platforms,
+policies and priorities. The tool is intended to serve that range: from
+cataloguing a warehouse for broad discovery, to describing a curated dataset
+or an extract for a particular research workflow. Teams can select multiple
+sources, choose which data objects to include, decide whether views and
+detailed summaries are appropriate, and configure how coded values and
+important identifiers are described. These settings help fit the catalogue to
+its purpose, local requirements and the workload a source can support. The
+shared approach can also evolve as organisations' needs and technologies change.
+
+## For technical users
+
+This repository provides the source adapters and the command-line tool used
+to create catalogue output. It is also available as a plugin for
+[`mauro-micronaut`](https://github.com/MauroDataMapper/mauro-micronaut).
+
+The tool reads from configured sources and produces descriptions rather than
+extract files. Some generated metadata, such as counts, histograms and lookup
+values, is derived from source data; operators should configure and review it
+according to the policies of their environment.
 
 ## CLI usage
 
-Pass the CLI args via `--args='...'` using `./gradlew` (Mac/Linux) or `gradlew.bat` (Windows):
+The standalone CLI exposes one cataloguing workflow. Select one or more
+database or CSV sources by name; the connection YAML selects the source adapter.
 
 ```text
-% ./gradlew run --args='--help'
-
-> Task :cli:run
-Usage: mauro-plugin-database-sqlserver [-hV] [--catalog-as-datamodel]
-                                       [--host=<databaseHost>] [-o=<output>]
-                                       [-p=<password>] [--port=<databasePort>]
-                                       [-q=<enumLookupTable>] [-u=<username>]
-                                       [-d=<databaseNames>]...
-                                       [-e=<excludeTablesLike>]...
-                                       [-g=<enumGivenAdornment>]...
-                                       [-i=<enumIgnoreColumn>]...
-                                       [--included-tables=<includeTablesLike>]..
-                                       . [-j=<enumIgnoreColumnLike>]...
-                                       [-l=<enumLookupAdornment>]...
-                                       [-r=<excludeSchemaNames>]...
-                                       [-s=<schemaNames>]... [@<filename>...]
-Extract metadata from SQLServer schema
-      [@<filename>...]    One or more argument files containing options.
-      --catalog-as-datamodel
-                          Import catalogs/databases as datamodels
-  -d, --database=<databaseNames>
-                          Database name(s). A name of a database to connect to,
-                            the database name will be used as the DataModel name
-                          unless the DataModel name option is supplied.
-                          If multiple names supplied then DataModel name will
-                            be ignored and the database name will be used as
-                            the DataModel name,
-                          and the same username and password will be used for
-                            all named databases.
-  -e, --excluded-tables=<excludeTablesLike>
-                          Ignore table names like
-  -g, --enum-given-adornment=<enumGivenAdornment>
-                          Adornment added to a column to denote it holds
-                            enumerable code values
-  -h, --help              Show this help message and exit.
-      --host=<databaseHost>
-                          Database host
-  -i, --enum-ignore-column=<enumIgnoreColumn>
-                          Exact match of column names to ignore when detecting
-                            enumerations
-      --included-tables=<includeTablesLike>
-                          Include table names like
-  -j, --enum-ignore-column-like=<enumIgnoreColumnLike>
-                          Match using LIKE of column names to ignore when
-                            detecting enumerations
-  -l, --enum-lookup-adornment=<enumLookupAdornment>
-                          Adornment added to a column to denote it holds
-                            enumerable code values that may be looked up in a
-                            look up table to retrieve corresponding display
-                            names
-  -o, --output=<output>   Output file
-  -p, --password=<password>
-                          The password used to connect to the database
-      --port=<databasePort>
-                          Database port
-  -q, --enum-lookup-table=<enumLookupTable>
-                          Enumeration display value lookup table details to
-                            look up display values for a column value via a
-                            lookup table. In the form of a comma list:
-                            <display>,<value>,<schema|table|view>. e.g. display,
-                            code_value,reference.code_value
-  -r, --excluded-schemas=<excludeSchemaNames>
-                          Schema name(s) to exclude
-  -s, --schema=<schemaNames>
-                          Schema name(s) to import
-  -u, --username=<username>
-                          The username used to connect to the database
-  -V, --version           Print version information and exit.
+$ java -jar mauro-plugin-sql-database-cli-0.0.2-SNAPSHOT-standalone.jar --help
+Usage: mauro-plugin-sql-database [-hV] [COMMAND]
+Catalogue metadata from SQL Server, Oracle, Databricks, or CSV sources.
+Use the shared catalogue command with named typed connections.
+  -h, --help      Show this help message and exit.
+  -V, --version   Print version information and exit.
+Commands:
+  catalogue  Catalogue one or more named sources defined in connections YAML
 ```
 
-For test container setup and database-specific CLI examples, see the
+Build the standalone JAR with Gradle:
+
+```shell
+./gradlew :cli:shadowJar
+```
+
+This creates `cli/build/libs/mauro-plugin-sql-database-cli-0.0.2-SNAPSHOT-standalone.jar`. It contains the CLI, database drivers, and runtime dependencies; running it needs Java 17 but does not need Gradle or dependency downloads. A database connection still requires network access to the selected database.
+
+Use `--help` at the root or after `catalogue` to see the shared options.
+
+The database account must have the permissions appropriate for the intended import.
+Lookup SQL is vendor-specific and must be one parsed `SELECT` or `WITH` query.
+
+### Named source connections
+
+Use `catalogue` to select one or more sources and an optional lookup source from
+a connections YAML file. Connection definitions are separate from the vendor-targeted import
+policy YAML passed through `--yaml-config`. Settings are typed and validated;
+arbitrary JDBC URLs and property maps are not accepted. Secrets may be written
+literally in YAML or referenced as `${env:VARIABLE_NAME}`.
+
+```yaml
+connections:
+  warehouse:
+    type: sqlserver
+    settings:
+      host: localhost
+      port: 1433
+      database: Warehouse
+      username: metadata_simple
+      password: "${env:WAREHOUSE_PASSWORD}"
+  reference:
+    type: sqlserver
+    settings:
+      host: localhost
+      port: 1433
+      database: ReferenceData
+      username: metadata_simple
+      password: "${env:REFERENCE_PASSWORD}"
+  extracts:
+    type: csv
+    settings:
+      path: ./warehouse-csv
+```
+
+```shell
+java -jar mauro-plugin-sql-database-cli-0.0.2-SNAPSHOT-standalone.jar catalogue \
+  --connections connections.yaml --source warehouse --source extracts \
+  --enum-lookup-source reference --output catalogue.json \
+  --output-model-structure VERSIONED_FOLDER --summary
+```
+
+Repeat `--source` for each named connection. Sources may use different types in
+one run. If the import could produce more than one DataModel, specify
+`--output-model-structure VERSIONED_FOLDER`; otherwise the command fails before
+connecting instead of writing only one model.
+
+Lookup relations are searched in `--enum-lookup-source` first and then in the
+catalogued source. When a relation is found, errors reading it are reported
+directly; fallback occurs only when the relation is absent. Without
+`--enum-lookup-source`, the catalogued source is searched. A lookup `SELECT` or
+`WITH` query runs against the configured lookup source when present, otherwise
+against the catalogued source. Use the following typed settings:
+
+- `sqlserver`: `host`, `port`, `database`, optional `username`, `password`, `domain`, `authenticationScheme`, `integratedSecurity`, `ssl`, and `serverInstance`.
+- `oracle`: `host`, `port`, `service`, optional `username` and `password`.
+- `databricks`: `host`, `port`, `catalog`, `defaultSchema`, `httpPath`, `ssl`, and `accessToken`.
+- `csv`: `path`, optional `catalog`, `firstRowIsHeader`, `detectTypes`, and `headers`.
+
+Databricks connection URLs are constructed from validated fields. SQL Server,
+Oracle, and Databricks connections do not accept arbitrary JDBC URLs or property
+maps. The `csv` source type loads CSV, TSV, PSV, and TAB files using DuckDB. It
+accepts a directory, ZIP archive, or a single data file. Directories map root
+files to the `main` schema and immediate child directories to schemas; deeper
+nested directory levels are rejected. The connection settings
+`firstRowIsHeader`, `detectTypes`, and `headers` control CSV parsing.
+CSV sources use the same catalogue and lookup harness as relational connections.
+
+```yaml
+connections:
+  warehouse-files:
+    type: csv
+    settings:
+      path: ./warehouse-csv
+  shared-reference:
+    type: csv
+    settings:
+      path: ./reference-csv
+```
+
+Views are excluded by default for resource safety. Use `--include-views` to
+catalogue views or `--no-include-views` to exclude them explicitly. The existing
+table name inclusion and exclusion options also apply to views. Enabling views
+can cause the importer to read from them for access checks and summary metadata;
+use name filters to limit which views are included.
+
+`--output-model-structure DATA_MODEL` is the default when one DataModel can be
+produced. If multiple sources are selected, or schemas may become separate
+DataModels, use `--output-model-structure VERSIONED_FOLDER` to put every result
+under one VersionedFolder. This does not change `--catalog-as-datamodel`; an
+empty import still writes no folder.
+
+Use repeatable `--enum-lookup-rule` options to configure lookup mappings from
+the command line. Selectors are case-insensitive regular expressions matched
+against complete source schema, table, and column names. The column selector is
+required; schema and table selectors may be omitted. Later matching CLI rules
+override earlier ones, while matching YAML settings override CLI settings.
+Use `\;` to include a literal semicolon inside a selector regex.
+Lookup definitions may name a `schema.table` or provide a vendor-specific
+`SELECT`/`WITH` query exposing the configured display and value columns.
+
+```powershell
+java -jar mauro-plugin-sql-database-cli-0.0.2-SNAPSHOT-standalone.jar catalogue `
+  --enum-lookup-rule 'schema=CLINICAL;table=PERSON;column=STATUS_CODE=>label,code,reference.status' `
+  --connections connections.yaml --source warehouse -o catalogue.json
+```
+
+In Command Prompt (`cmd.exe`), use double quotes around the complete rule:
+
+```cmd
+java -jar mauro-plugin-sql-database-cli-0.0.2-SNAPSHOT-standalone.jar catalogue --enum-lookup-rule "schema=CLINICAL;table=PERSON;column=STATUS_CODE=>label,code,reference.status" --connections connections.yaml --source warehouse -o catalogue.json
+```
+
+Runs log the selected database/catalog and connection host. Credentials are not included in that connection message.
+
+All catalogue runs support the same run controls:
+
+- `--keep-min-max-values` retains exact `min_value` and `max_value` column metadata. By default these potentially sensitive values are removed just before JSON export; the importer still uses them internally for histogram generation.
+- `--no-generate-summary-metadata` skips enumeration and date/numeric histogram queries and SummaryMetadata facets. Use it when those additional queries are not appropriate for the source or the catalogue purpose. It still creates `entropy`, `imbalance`, and `suggestionIndex` quality metadata.
+- `--temp <directory>` selects the workspace for temporary and transitional files. The directory is created if needed and the tool removes its per-run workspace afterwards. It currently applies to DuckDB-backed CSV sources.
+- `--log-file <path>` appends run logs to a file.
+- `--quiet` suppresses console log messages; file logging remains active.
+- `--summary` prints run status and catalogue totals, including when quiet. When enumeration lookups run, it also reports each lookup's table or query, checked and matched codes, and failures.
+
+For test-container setup and database-specific Gradle CLI examples, see the
 [SQL Server](docker/sqlserver/README.md) and [Oracle](docker/oracle/README.md)
 instructions.
 
