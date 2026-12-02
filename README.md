@@ -1,6 +1,89 @@
 # mauro-plugin-sql-database
 
-Available as a plugin for mauro-micronaut and also as a CLI tool.
+**A shared cataloguing capability for data held in secure environments.**
+
+Data teams work with information held across many systems and formats. This
+project helps them create consistent descriptions of the data available in
+those environments, so people can understand what exists before deciding what
+they may want to request.
+
+The cataloguer is used by the people who manage data, not directly by
+researchers. Its Mauro-format output is processed by a companion tool, being
+developed alongside this one, into a user interface for browsing descriptions.
+Researchers can use that interface to consider what may be relevant and follow
+the environment's established process to request an extract. The same approach
+can be used to describe extracts once they are available, helping people
+understand what an extract contains and where it came from.
+
+The cataloguer describes data in place; it does not deliver extracts or make
+access decisions. Those remain with the relevant environment and its existing
+governance processes.
+
+## Why Mauro format
+
+Mauro provides a carefully structured way to describe data, with accompanying
+tools and user interfaces for maintaining, linking and browsing those
+descriptions. Using Mauro format gives the cataloguer an established way to
+represent information about data and connect it with the wider catalogue
+experience, rather than creating a format that would need its own ecosystem.
+See the [Mauro Data Mapper introduction](https://maurodatamapper.github.io/about/introduction/)
+for more about its approach.
+
+## Examples of catalogue views
+
+These examples show how descriptions can help people explore the contents of a
+dataset and understand how related information connects.
+
+### Exploring field summaries
+
+The graphs show example distributions for date fields, giving a quick view of
+how values are spread across years or decades.
+
+![Example distribution of activation dates by year](./Activationdate.png)
+
+![Example distribution of condition era end dates by decade](./Condition_Era_End_Date.png)
+
+![Example distribution of dates of birth by year](./DOB.png)
+
+### Following relationships between data descriptions
+
+This dataflow illustrates how related descriptions can be connected and
+followed across source and target datasets.
+
+![Dataflow connecting related fields across source and target data descriptions](./dataflow.png)
+
+## Built around current practice
+
+Data managers, engineers and analysts already work across a range of systems
+and file formats. SQL Server, Oracle, Databricks and CSV are examples supported
+today; the focus is a consistent cataloguing process that can accommodate the
+technologies teams use and evolve as those environments change.
+
+Recent work has brought these source types under one shared workflow. Common
+cataloguing behaviour is handled consistently while each source provides the
+connection and discovery details it needs. This creates a foundation for
+describing both source datasets and extracts using the same approach.
+
+Organisations use data in different ways and have different platforms,
+policies and priorities. The tool is intended to serve that range: from
+cataloguing a warehouse for broad discovery, to describing a curated dataset
+or an extract for a particular research workflow. Teams can select multiple
+sources, choose which data objects to include, decide whether views and
+detailed summaries are appropriate, and configure how coded values and
+important identifiers are described. These settings help fit the catalogue to
+its purpose, local requirements and the workload a source can support. The
+shared approach can also evolve as organisations' needs and technologies change.
+
+## For technical users
+
+This repository provides the source adapters and the command-line tool used
+to create catalogue output. It is also available as a plugin for
+[`mauro-micronaut`](https://github.com/MauroDataMapper/mauro-micronaut).
+
+The tool reads from configured sources and produces descriptions rather than
+extract files. Some generated metadata, such as counts, histograms and lookup
+values, is derived from source data; operators should configure and review it
+according to the policies of their environment.
 
 ## CLI usage
 
@@ -41,14 +124,14 @@ literally in YAML or referenced as `${env:VARIABLE_NAME}`.
 
 ```yaml
 connections:
-  caboodle:
+  warehouse:
     type: sqlserver
     settings:
       host: localhost
       port: 1433
-      database: Caboodle
+      database: Warehouse
       username: metadata_simple
-      password: "${env:CABOODLE_PASSWORD}"
+      password: "${env:WAREHOUSE_PASSWORD}"
   reference:
     type: sqlserver
     settings:
@@ -56,16 +139,16 @@ connections:
       port: 1433
       database: ReferenceData
       username: metadata_simple
-      password: "${env:CABOODLE_PASSWORD}"
+      password: "${env:REFERENCE_PASSWORD}"
   extracts:
     type: csv
     settings:
-      path: ./caboodle-csv
+      path: ./warehouse-csv
 ```
 
 ```shell
 java -jar mauro-plugin-sql-database-cli-0.0.2-SNAPSHOT-standalone.jar catalogue \
-  --connections connections.yaml --source caboodle --source extracts \
+  --connections connections.yaml --source warehouse --source extracts \
   --enum-lookup-source reference --output catalogue.json \
   --output-model-structure VERSIONED_FOLDER --summary
 ```
@@ -98,10 +181,10 @@ CSV sources use the same catalogue and lookup harness as relational connections.
 
 ```yaml
 connections:
-  caboodle-files:
+  warehouse-files:
     type: csv
     settings:
-      path: ./caboodle-csv
+      path: ./warehouse-csv
   shared-reference:
     type: csv
     settings:
@@ -132,13 +215,13 @@ Lookup definitions may name a `schema.table` or provide a vendor-specific
 ```powershell
 java -jar mauro-plugin-sql-database-cli-0.0.2-SNAPSHOT-standalone.jar catalogue `
   --enum-lookup-rule 'schema=CLINICAL;table=PERSON;column=STATUS_CODE=>label,code,reference.status' `
-  --connections connections.yaml --source caboodle -o catalogue.json
+  --connections connections.yaml --source warehouse -o catalogue.json
 ```
 
 In Command Prompt (`cmd.exe`), use double quotes around the complete rule:
 
 ```cmd
-java -jar mauro-plugin-sql-database-cli-0.0.2-SNAPSHOT-standalone.jar catalogue --enum-lookup-rule "schema=CLINICAL;table=PERSON;column=STATUS_CODE=>label,code,reference.status" --connections connections.yaml --source caboodle -o catalogue.json
+java -jar mauro-plugin-sql-database-cli-0.0.2-SNAPSHOT-standalone.jar catalogue --enum-lookup-rule "schema=CLINICAL;table=PERSON;column=STATUS_CODE=>label,code,reference.status" --connections connections.yaml --source warehouse -o catalogue.json
 ```
 
 Runs log the selected database/catalog and connection host. Credentials are not included in that connection message.
@@ -146,7 +229,7 @@ Runs log the selected database/catalog and connection host. Credentials are not 
 All catalogue runs support the same run controls:
 
 - `--keep-min-max-values` retains exact `min_value` and `max_value` column metadata. By default these potentially sensitive values are removed just before JSON export; the importer still uses them internally for histogram generation.
-- `--no-generate-summary-metadata` skips enumeration and date/numeric histogram queries and SummaryMetadata facets. It still creates `entropy`, `imbalance`, and `suggestionIndex` quality metadata.
+- `--no-generate-summary-metadata` skips enumeration and date/numeric histogram queries and SummaryMetadata facets. Use it when those additional queries are not appropriate for the source or the catalogue purpose. It still creates `entropy`, `imbalance`, and `suggestionIndex` quality metadata.
 - `--temp <directory>` selects the workspace for temporary and transitional files. The directory is created if needed and the tool removes its per-run workspace afterwards. It currently applies to DuckDB-backed CSV sources.
 - `--log-file <path>` appends run logs to a file.
 - `--quiet` suppresses console log messages; file logging remains active.
