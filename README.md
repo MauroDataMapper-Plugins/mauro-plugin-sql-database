@@ -1,6 +1,6 @@
 # mauro-plugin-sql-database
 
-**A shared cataloguing capability for data held in secure environments.**
+**A shared cataloguing capability for information held in data environments.**
 
 Data teams work with information held across many systems and formats. This
 project helps them create consistent descriptions of the data available in
