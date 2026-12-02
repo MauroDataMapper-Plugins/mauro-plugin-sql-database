@@ -15,7 +15,7 @@ final class SQLSourceConnectionFactory {
                     'authenticationScheme', 'integratedSecurity', 'ssl', 'serverInstance'] as Set<String>,
         oracle: ['host', 'port', 'service', 'username', 'password'] as Set<String>,
         databricks: ['host', 'port', 'catalog', 'httpPath', 'defaultSchema', 'ssl', 'accessToken'] as Set<String>,
-        'duckdb-csv': ['path', 'catalog', 'firstRowIsHeader', 'detectTypes', 'headers'] as Set<String>
+        csv: ['path', 'catalog', 'firstRowIsHeader', 'detectTypes', 'headers'] as Set<String>
     ]
 
     private SQLSourceConnectionFactory() {}
@@ -26,14 +26,14 @@ final class SQLSourceConnectionFactory {
             case 'sqlserver': return new SQLServerSQLDatabaseDomain()
             case 'oracle': return new OracleSQLDatabaseDomain()
             case 'databricks': return new DatabricksSQLDatabaseDomain()
-            case 'duckdb-csv': return new DuckDBCSVSQLDatabaseDomain()
+            case 'csv': return new DuckDBCSVSQLDatabaseDomain()
             default: throw new IllegalArgumentException("Unsupported source type '${definition.type}'")
         }
     }
 
     static String catalogName(SourceConnectionDefinition definition) {
         validateSettings(definition)
-        if (definition.type == 'duckdb-csv') return (definition.settings.catalog ?: definition.name).toString()
+        if (definition.type == 'csv') return (definition.settings.catalog ?: definition.name).toString()
         String key = definition.type == 'oracle' ? 'service' :
             (definition.type == 'databricks' ? 'catalog' : 'database')
         String name = definition.settings[key]?.toString()?.trim()
@@ -68,7 +68,7 @@ final class SQLSourceConnectionFactory {
                 break
             case 'oracle':
                 break
-            case 'duckdb-csv':
+            case 'csv':
                 parameters.sourcePath = source.path
                 parameters.csvFirstRowIsHeader = source.firstRowIsHeader == null ? true : bool(source.firstRowIsHeader, definition, 'firstRowIsHeader')
                 parameters.csvDetectTypes = source.detectTypes == null ? true : bool(source.detectTypes, definition, 'detectTypes')
@@ -85,7 +85,7 @@ final class SQLSourceConnectionFactory {
         if (allowed == null) throw new IllegalArgumentException("Unsupported source type '${definition.type}'")
         List<String> unknown = definition.settings.keySet().findAll { String name -> !allowed.contains(name) }.sort()
         if (unknown) throw new IllegalArgumentException("Connection '${definition.name}' has unsupported '${definition.type}' settings: ${unknown.join(', ')}")
-        if (definition.type == 'duckdb-csv') requireValue(definition, 'path')
+        if (definition.type == 'csv') requireValue(definition, 'path')
         if (definition.type == 'databricks') {
             requireValue(definition, 'host')
             requireValue(definition, 'httpPath')

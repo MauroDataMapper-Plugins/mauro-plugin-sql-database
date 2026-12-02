@@ -8,7 +8,7 @@ import java.nio.file.Path
 
 class SourceCatalogueCommandSpec extends Specification {
 
-    def 'generic catalogue command exposes named source and shared harness options'() {
+    def 'root exposes the shared catalogue command as its only workflow'() {
         given:
         StringWriter output = new StringWriter()
         CommandLine commandLine = new CommandLine(new SQLDatabaseCommand())
@@ -20,6 +20,9 @@ class SourceCatalogueCommandSpec extends Specification {
 
         then:
         output.toString().contains('catalogue')
+        !output.toString().contains('sqlserver')
+        !output.toString().contains('oracle')
+        !output.toString().contains('databricks')
         commandHelp.toString().contains('--connections')
         commandHelp.toString().contains('--source')
         commandHelp.toString().contains('--enum-lookup-source')
@@ -54,18 +57,18 @@ class SourceCatalogueCommandSpec extends Specification {
         !output.toString().contains('Importing database metadata')
     }
 
-    def 'generic command parses separate source and lookup source references'() {
+    def 'catalogue parses repeated source references and an optional lookup source'() {
         given:
         SourceCatalogueCommand command = new SourceCatalogueCommand()
 
         when:
-        new CommandLine(command).parseArgs('--connections', 'connections.yaml', '--source', 'caboodle',
+        new CommandLine(command).parseArgs('--connections', 'connections.yaml', '--source', 'caboodle', '--source', 'extracts',
             '--enum-lookup-source', 'reference', '--output', 'catalogue.json', '--include-views',
             '--enum-lookup-rule', 'schema=Clinical;table=Person;column=status_code=>label,code,reference.status')
 
         then:
         command.connectionsPath == 'connections.yaml'
-        command.sourceName == 'caboodle'
+        command.sourceNames == ['caboodle', 'extracts']
         command.enumLookupSourceName == 'reference'
         command.includeViews
         command.enumLookupRules == ['schema=Clinical;table=Person;column=status_code=>label,code,reference.status']
@@ -76,7 +79,7 @@ class SourceCatalogueCommandSpec extends Specification {
         !new SourceCatalogueCommand().noGenerateSummaryMetadata
     }
 
-    def 'generic catalogue command parses shared temp and summary controls'() {
+    def 'catalogue parses shared temp and summary controls'() {
         given:
         SourceCatalogueCommand command = new SourceCatalogueCommand()
 
@@ -91,7 +94,7 @@ class SourceCatalogueCommandSpec extends Specification {
         command.keepMinMaxValues
     }
 
-    def 'generic CSV command uses the requested temp directory and omits private range metadata by default'() {
+    def 'CSV catalogue uses the requested temp directory and supports both min max output modes'() {
         given:
         Path root = Files.createTempDirectory('generic-csv-temp-option')
         Path source = Files.createDirectories(root.resolve('source/clinical'))
@@ -99,7 +102,7 @@ class SourceCatalogueCommandSpec extends Specification {
         Path connections = root.resolve('connections.yaml')
         Files.writeString(connections, """connections:
   extracts:
-    type: duckdb-csv
+    type: csv
     settings:
       path: '${root.resolve('source')}'
 """)
@@ -128,5 +131,76 @@ class SourceCatalogueCommandSpec extends Specification {
         retainedExitCode == 0
         Files.readString(retainedOutput).contains('min_value')
         Files.readString(retainedOutput).contains('max_value')
+    }
+
+    def 'multiple named CSV sources are imported into one VersionedFolder'() {
+        given:
+        Path root = Files.createTempDirectory('catalogue-multiple-sources')
+        Path firstSource = Files.createDirectories(root.resolve('first/clinical'))
+        Path secondSource = Files.createDirectories(root.resolve('second/reference'))
+        Files.writeString(firstSource.resolve('people.csv'), 'person_id\n1\n')
+        Files.writeString(secondSource.resolve('codes.csv'), 'code\nA\n')
+        Path connections = root.resolve('connections.yaml')
+        Files.writeString(connections, """connections:
+  people:
+    type: csv
+    settings:
+      path: '${root.resolve('first')}'
+  codes:
+    type: csv
+    settings:
+      path: '${root.resolve('second')}'
+""")
+        Path output = root.resolve('combined.json')
+
+        when:
+        int exitCode = new CommandLine(new SourceCatalogueCommand()).execute(
+            '--connections', connections.toString(), '--source', 'people', '--source', 'codes',
+            '--output', output.toString(), '--output-model-structure', 'VERSIONED_FOLDER')
+
+        then:
+        exitCode == 0
+        String json = Files.readString(output)
+        json.contains('people')
+        json.contains('codes')
+        json.contains('People')
+        json.contains('Codes')
+    }
+
+    def 'catalogue rejects potentially multi model DATA_MODEL output before starting the application'() {
+        given:
+        PreflightCommand command = new PreflightCommand(sourceNames: ['first', 'second'], output: Path.of('catalogue.json'))
+
+        when:
+        command.run()
+
+        then:
+        IllegalArgumentException exception = thrown()
+        exception.message.contains('VERSIONED_FOLDER')
+        !command.applicationContextStarted
+    }
+
+    def 'catalogue rejects schema model output before starting the application'() {
+        given:
+        PreflightCommand command = new PreflightCommand(sourceNames: ['one'], catalogAsDataModel: false,
+            output: Path.of('catalogue.json'))
+
+        when:
+        command.run()
+
+        then:
+        IllegalArgumentException exception = thrown()
+        exception.message.contains('VERSIONED_FOLDER')
+        !command.applicationContextStarted
+    }
+
+    private static class PreflightCommand extends SourceCatalogueCommand {
+        boolean applicationContextStarted
+
+        @Override
+        protected io.micronaut.context.ApplicationContext startApplicationContext() {
+            applicationContextStarted = true
+            null
+        }
     }
 }

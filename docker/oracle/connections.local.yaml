@@ -1,0 +1,9 @@
+connections:
+  local-oracle:
+    type: oracle
+    settings:
+      host: localhost
+      port: 1521
+      service: FREEPDB1
+      username: metadata_simple
+      password: "BOpVnzFi9Ew=1"

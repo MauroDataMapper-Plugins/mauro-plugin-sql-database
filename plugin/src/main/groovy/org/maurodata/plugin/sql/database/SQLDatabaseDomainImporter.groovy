@@ -906,7 +906,8 @@ class SQLDatabaseDomainImporter {
 
                 SQLDatabaseImportObserver observer = importParams.runObserver instanceof SQLDatabaseImportObserver ?
                     (SQLDatabaseImportObserver) importParams.runObserver : null
-                String lookupIdentifier = "${catalogName}.${schemaName}.${tableClass.label}.${column.label}"
+                String sourcePrefix = importParams.runSourceName ? "${importParams.runSourceName}:" : ''
+                String lookupIdentifier = "${sourcePrefix}${catalogName}.${schemaName}.${tableClass.label}.${column.label}"
                 if (observer != null && table != null && display != null && value != null) {
                     observer.registerEnumerationLookup(lookupIdentifier, table, configured.enumLookupEnabled != false)
                     if (useLookup) {

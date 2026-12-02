@@ -27,7 +27,7 @@ class DuckDBCSVSourceContractSpec extends Specification {
         List<String> rows = ['order_id,status_code,event_date']
         (1..12).each { int index -> rows << "${index},${index % 2 == 1 ? 'A' : 'B'},2020-01-${String.format('%02d', index)}" }
         Files.writeString(sourcePath.resolve('clinical/orders.csv'), rows.join('\n') + '\n')
-        SourceConnectionDefinition definition = new SourceConnectionDefinition('harness', 'duckdb-csv', [path: sourcePath.toString()])
+        SourceConnectionDefinition definition = new SourceConnectionDefinition('harness', 'csv', [path: sourcePath.toString()])
         DuckDBCSVSQLDatabaseDomain domain = (DuckDBCSVSQLDatabaseDomain) SQLSourceConnectionFactory.createDomain(definition)
         Map<String, Object> parameters = SQLSourceConnectionFactory.datasourceParameters(definition)
         parameters.putAll([
@@ -62,7 +62,7 @@ class DuckDBCSVSourceContractSpec extends Specification {
         Files.createDirectories(sourcePath.resolve('clinical'))
         Files.writeString(sourcePath.resolve('clinical/orders.csv'),
             'order_id,status_code,event_date\n1,A,2020-01-01\n2,A,2020-01-02\n3,B,2020-01-03\n4,B,2020-01-04\n')
-        SourceConnectionDefinition definition = new SourceConnectionDefinition('source', 'duckdb-csv', [path: sourcePath.toString()])
+        SourceConnectionDefinition definition = new SourceConnectionDefinition('source', 'csv', [path: sourcePath.toString()])
         DuckDBCSVSQLDatabaseDomain domain = (DuckDBCSVSQLDatabaseDomain) SQLSourceConnectionFactory.createDomain(definition)
         Map<String, Object> parameters = SQLSourceConnectionFactory.datasourceParameters(definition)
         parameters.putAll([
@@ -114,8 +114,8 @@ class DuckDBCSVSourceContractSpec extends Specification {
       enumCodeColumn: code
 ''')
 
-        SourceConnectionDefinition sourceDefinition = new SourceConnectionDefinition('source', 'duckdb-csv', [path: sourcePath.toString()])
-        SourceConnectionDefinition lookupDefinition = new SourceConnectionDefinition('lookup', 'duckdb-csv', [path: lookupPath.toString()])
+        SourceConnectionDefinition sourceDefinition = new SourceConnectionDefinition('source', 'csv', [path: sourcePath.toString()])
+        SourceConnectionDefinition lookupDefinition = new SourceConnectionDefinition('lookup', 'csv', [path: lookupPath.toString()])
         DuckDBCSVSQLDatabaseDomain sourceDomain = (DuckDBCSVSQLDatabaseDomain) SQLSourceConnectionFactory.createDomain(sourceDefinition)
         DuckDBCSVSQLDatabaseDomain lookupDomain = (DuckDBCSVSQLDatabaseDomain) SQLSourceConnectionFactory.createDomain(lookupDefinition)
         Map<String, Object> sourceParameters = SQLSourceConnectionFactory.datasourceParameters(sourceDefinition)
@@ -148,7 +148,7 @@ class DuckDBCSVSourceContractSpec extends Specification {
         Path sourcePath = directory.resolve('source')
         Files.createDirectories(sourcePath.resolve('clinical'))
         Files.writeString(sourcePath.resolve('clinical/orders.csv'), 'order_id,status_code\n1,A\n2,B\n')
-        SourceConnectionDefinition definition = new SourceConnectionDefinition('source', 'duckdb-csv', [path: sourcePath.toString()])
+        SourceConnectionDefinition definition = new SourceConnectionDefinition('source', 'csv', [path: sourcePath.toString()])
         DuckDBCSVSQLDatabaseDomain domain = (DuckDBCSVSQLDatabaseDomain) SQLSourceConnectionFactory.createDomain(definition)
         DataSource dataSource = domain.getDatasource(SQLSourceConnectionFactory.datasourceParameters(definition), 'source')
 
@@ -180,7 +180,7 @@ class DuckDBCSVSourceContractSpec extends Specification {
         Files.createDirectories(sourcePath.resolve('clinical'))
         Files.writeString(sourcePath.resolve('root_table.csv'), 'id\n1\n')
         Files.writeString(sourcePath.resolve('clinical/orders.tsv'), 'id\tstatus\n2\tA\n')
-        SourceConnectionDefinition definition = new SourceConnectionDefinition('mixed', 'duckdb-csv', [path: sourcePath.toString()])
+        SourceConnectionDefinition definition = new SourceConnectionDefinition('mixed', 'csv', [path: sourcePath.toString()])
         DuckDBCSVSQLDatabaseDomain domain = (DuckDBCSVSQLDatabaseDomain) SQLSourceConnectionFactory.createDomain(definition)
         DataSource dataSource = domain.getDatasource(SQLSourceConnectionFactory.datasourceParameters(definition), 'mixed')
 
@@ -209,7 +209,7 @@ class DuckDBCSVSourceContractSpec extends Specification {
         given:
         Path headerless = directory.resolve('headerless.csv')
         Files.writeString(headerless, '1,A\n2,B\n')
-        SourceConnectionDefinition headerDefinition = new SourceConnectionDefinition('headerless', 'duckdb-csv', [
+        SourceConnectionDefinition headerDefinition = new SourceConnectionDefinition('headerless', 'csv', [
             path: headerless.toString(), firstRowIsHeader: false, headers: 'record_id,status_code', detectTypes: false
         ])
         DuckDBCSVSQLDatabaseDomain headerDomain = (DuckDBCSVSQLDatabaseDomain) SQLSourceConnectionFactory.createDomain(headerDefinition)
@@ -225,7 +225,7 @@ class DuckDBCSVSourceContractSpec extends Specification {
         zip.write('code\tlabel\nY\tTabbed\n'.bytes)
         zip.closeEntry()
         zip.close()
-        SourceConnectionDefinition archiveDefinition = new SourceConnectionDefinition('archive', 'duckdb-csv', [path: archive.toString()])
+        SourceConnectionDefinition archiveDefinition = new SourceConnectionDefinition('archive', 'csv', [path: archive.toString()])
         DuckDBCSVSQLDatabaseDomain archiveDomain = (DuckDBCSVSQLDatabaseDomain) SQLSourceConnectionFactory.createDomain(archiveDefinition)
         DataSource archiveDataSource = archiveDomain.getDatasource(SQLSourceConnectionFactory.datasourceParameters(archiveDefinition), 'archive')
 
@@ -256,7 +256,7 @@ class DuckDBCSVSourceContractSpec extends Specification {
         given:
         Path tsv = directory.resolve('clinical.tsv')
         Files.writeString(tsv, 'code\tlabel\nA\tActive\nB\tBlocked\n')
-        SourceConnectionDefinition definition = new SourceConnectionDefinition('tsv', 'duckdb-csv', [path: tsv.toString()])
+        SourceConnectionDefinition definition = new SourceConnectionDefinition('tsv', 'csv', [path: tsv.toString()])
         DuckDBCSVSQLDatabaseDomain domain = (DuckDBCSVSQLDatabaseDomain) SQLSourceConnectionFactory.createDomain(definition)
         DataSource dataSource = domain.getDatasource(SQLSourceConnectionFactory.datasourceParameters(definition), 'tsv')
 
@@ -280,7 +280,7 @@ class DuckDBCSVSourceContractSpec extends Specification {
         Path source = directory.resolve('temp-source.csv')
         Files.writeString(source, 'id\n1\n')
         Path selectedTempDirectory = directory.resolve('custom-temp')
-        SourceConnectionDefinition definition = new SourceConnectionDefinition('temp', 'duckdb-csv', [path: source.toString()])
+        SourceConnectionDefinition definition = new SourceConnectionDefinition('temp', 'csv', [path: source.toString()])
         DuckDBCSVSQLDatabaseDomain domain = (DuckDBCSVSQLDatabaseDomain) SQLSourceConnectionFactory.createDomain(definition)
         Map<String, Object> parameters = SQLSourceConnectionFactory.datasourceParameters(definition)
         parameters.tempDirectory = selectedTempDirectory
@@ -302,7 +302,7 @@ class DuckDBCSVSourceContractSpec extends Specification {
         Path source = directory.resolve('too-deep')
         Files.createDirectories(source.resolve('clinical/nested'))
         Files.writeString(source.resolve('clinical/nested/orders.csv'), 'id\n1\n')
-        SourceConnectionDefinition definition = new SourceConnectionDefinition('deep', 'duckdb-csv', [path: source.toString()])
+        SourceConnectionDefinition definition = new SourceConnectionDefinition('deep', 'csv', [path: source.toString()])
         DuckDBCSVSQLDatabaseDomain domain = (DuckDBCSVSQLDatabaseDomain) SQLSourceConnectionFactory.createDomain(definition)
 
         when:
@@ -322,7 +322,7 @@ class DuckDBCSVSourceContractSpec extends Specification {
         zip.closeEntry()
         zip.close()
         Path tempRoot = directory.resolve('unsafe-temp')
-        SourceConnectionDefinition definition = new SourceConnectionDefinition('unsafe', 'duckdb-csv', [path: archive.toString()])
+        SourceConnectionDefinition definition = new SourceConnectionDefinition('unsafe', 'csv', [path: archive.toString()])
         DuckDBCSVSQLDatabaseDomain domain = (DuckDBCSVSQLDatabaseDomain) SQLSourceConnectionFactory.createDomain(definition)
         Map<String, Object> parameters = SQLSourceConnectionFactory.datasourceParameters(definition)
         parameters.tempDirectory = tempRoot
@@ -349,8 +349,8 @@ class DuckDBCSVSourceContractSpec extends Specification {
         Files.writeString(lookupPath.resolve('reference/status.csv'), 'code,label,enabled\nA,Lookup Active,true\nB,Lookup Blocked,false\n')
         Files.writeString(lookupPath.resolve('reference/broken.csv'), 'code,other\nX,Lookup Has Wrong Shape\n')
 
-        SourceConnectionDefinition sourceDefinition = new SourceConnectionDefinition('source', 'duckdb-csv', [path: sourcePath.toString()])
-        SourceConnectionDefinition lookupDefinition = new SourceConnectionDefinition('lookup', 'duckdb-csv', [path: lookupPath.toString()])
+        SourceConnectionDefinition sourceDefinition = new SourceConnectionDefinition('source', 'csv', [path: sourcePath.toString()])
+        SourceConnectionDefinition lookupDefinition = new SourceConnectionDefinition('lookup', 'csv', [path: lookupPath.toString()])
         DuckDBCSVSQLDatabaseDomain sourceDomain = (DuckDBCSVSQLDatabaseDomain) SQLSourceConnectionFactory.createDomain(sourceDefinition)
         DuckDBCSVSQLDatabaseDomain lookupDomain = (DuckDBCSVSQLDatabaseDomain) SQLSourceConnectionFactory.createDomain(lookupDefinition)
         Map<String, Object> sourceParameters = SQLSourceConnectionFactory.datasourceParameters(sourceDefinition)
@@ -389,7 +389,7 @@ class DuckDBCSVSourceContractSpec extends Specification {
         Path lookupPath = directory.resolve('different-dialect-reference')
         Files.createDirectories(lookupPath.resolve('reference'))
         Files.writeString(lookupPath.resolve('reference/status.csv'), 'code,label\nA,External Active\n')
-        SourceConnectionDefinition lookupDefinition = new SourceConnectionDefinition('lookup', 'duckdb-csv', [path: lookupPath.toString()])
+        SourceConnectionDefinition lookupDefinition = new SourceConnectionDefinition('lookup', 'csv', [path: lookupPath.toString()])
         DuckDBCSVSQLDatabaseDomain lookupDomain = (DuckDBCSVSQLDatabaseDomain) SQLSourceConnectionFactory.createDomain(lookupDefinition)
         Map<String, Object> lookupParameters = SQLSourceConnectionFactory.datasourceParameters(lookupDefinition)
         DataSource lookupDataSource = lookupDomain.getDatasource(lookupParameters, 'lookup')
@@ -414,7 +414,7 @@ class DuckDBCSVSourceContractSpec extends Specification {
         String longDescription = 'Long description ' + ('meaning ' * 20)
         Files.writeString(lookupPath.resolve('reference/long_codes.csv'),
             'code,label\n' + longCode + ',' + longDescription + '\n,Null code\nBLANK,\n')
-        SourceConnectionDefinition lookupDefinition = new SourceConnectionDefinition('lookup', 'duckdb-csv', [path: lookupPath.toString()])
+        SourceConnectionDefinition lookupDefinition = new SourceConnectionDefinition('lookup', 'csv', [path: lookupPath.toString()])
         DuckDBCSVSQLDatabaseDomain lookupDomain = (DuckDBCSVSQLDatabaseDomain) SQLSourceConnectionFactory.createDomain(lookupDefinition)
         Map<String, Object> lookupParameters = SQLSourceConnectionFactory.datasourceParameters(lookupDefinition)
         DataSource lookupDataSource = lookupDomain.getDatasource(lookupParameters, 'lookup')

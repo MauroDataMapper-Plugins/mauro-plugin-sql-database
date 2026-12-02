@@ -2,7 +2,7 @@ package org.maurodata.plugin.sql.database.cli
 
 import picocli.CommandLine.Option
 
-/** Shared database-cataloguing options used by each dialect command. */
+/** Shared database-cataloguing options used by the catalogue command. */
 abstract class SQLDatabaseCommandSupport extends SQLCommandSupport {
     @Option(names = ['--catalog-as-datamodel'], description = 'Import the database catalog as a DataModel; otherwise import schemas as DataModels.', order = 6)
     Boolean catalogAsDataModel = true

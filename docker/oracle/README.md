@@ -37,10 +37,21 @@ SQL> SELECT * FROM organisation;
 ...
 ```
 
-# To run the importer from Gradle
+# To run the shared catalogue command
 
 ```bash
-./gradlew :cli:runOracle --args='-d FREEPDB1 -u metadata_simple -p "BOpVnzFi9Ew=1" -o oracle.json'
+cat > connections.local.yaml <<'YAML'
+connections:
+  local-oracle:
+    type: oracle
+    settings:
+      host: localhost
+      port: 1521
+      service: FREEPDB1
+      username: metadata_simple
+      password: "BOpVnzFi9Ew=1"
+YAML
+./gradlew :cli:run --args='catalogue --connections connections.local.yaml --source local-oracle --output oracle.json'
 ```
 
 Stop and remove the container when finished:

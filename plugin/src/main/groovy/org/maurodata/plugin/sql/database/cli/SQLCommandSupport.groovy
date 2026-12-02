@@ -15,7 +15,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.util.Locale
 
-/** Shared CLI lifecycle and output behavior for each SQL dialect command. */
+/** Shared CLI lifecycle and output behavior for the catalogue command. */
 @Slf4j
 abstract class SQLCommandSupport implements Runnable {
     @Option(names = ['-o', '--output'], description = 'Output JSON file.', required = true, order = 5)
@@ -47,6 +47,8 @@ abstract class SQLCommandSupport implements Runnable {
 
     protected abstract String getSourceDescription()
 
+    protected void validateBeforeStarting() {}
+
     protected ApplicationContext startApplicationContext() { ApplicationContext.run() }
 
     protected byte[] exportModel(DataModel model, ApplicationContext applicationContext) {
@@ -66,11 +68,15 @@ abstract class SQLCommandSupport implements Runnable {
             if (!(structure in ['DATA_MODEL', 'VERSIONED_FOLDER'])) {
                 throw new IllegalArgumentException("Unsupported output model structure '${outputModelStructure}'; use DATA_MODEL or VERSIONED_FOLDER")
             }
+            validateBeforeStarting()
             SQLRunLogging.configure(logFile, quiet)
             applicationContext = startApplicationContext()
             log.info "Connecting to ${runSummary.source}..."
             log.info 'Importing database metadata...'
             List<DataModel> dataModels = importDataModels(applicationContext, runSummary)
+            if (structure == 'DATA_MODEL' && dataModels?.size() > 1) {
+                throw new IllegalArgumentException("The import produced ${dataModels.size()} DataModels; use --output-model-structure VERSIONED_FOLDER to write them all")
+            }
             runSummary.modelsCatalogued = dataModels?.size() ?: 0
             dataModels?.each { DataModel dataModel -> countModel(dataModel, runSummary) }
             if (!keepMinMaxValues) dataModels?.each { DataModel dataModel -> removeMinMaxValues(dataModel) }

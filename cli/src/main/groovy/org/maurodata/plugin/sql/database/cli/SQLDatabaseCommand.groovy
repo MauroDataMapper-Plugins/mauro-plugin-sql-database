@@ -1,15 +1,13 @@
 package org.maurodata.plugin.sql.database.cli
 
-import org.maurodata.plugin.sql.database.databricks.DatabricksCommand
-import org.maurodata.plugin.sql.database.oracle.OracleCommand
 import picocli.CommandLine
 import picocli.CommandLine.Command
 
 /** Top-level command for the standalone SQL database cataloguer. */
 @Command(name = 'mauro-plugin-sql-database', description = [
-    'Catalogue metadata from supported data sources.',
-    'Use catalogue with named typed connections, or choose a vendor-specific command.'
-], subcommands = [SourceCatalogueCommand, SQLServerCommand, OracleCommand, DatabricksCommand],
+    'Catalogue metadata from SQL Server, Oracle, Databricks, or CSV sources.',
+    'Use the shared catalogue command with named typed connections.'
+], subcommands = [SourceCatalogueCommand],
     mixinStandardHelpOptions = true, showAtFileInUsageHelp = true, usageHelpWidth = 180,
     sortOptions = true, sortSynopsis = false)
 class SQLDatabaseCommand implements Runnable {
