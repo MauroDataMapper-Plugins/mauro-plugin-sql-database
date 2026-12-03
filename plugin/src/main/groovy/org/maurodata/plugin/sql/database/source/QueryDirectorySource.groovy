@@ -3,6 +3,7 @@ package org.maurodata.plugin.sql.database.source
 import groovy.transform.CompileStatic
 import org.maurodata.plugin.sql.database.SQLDatabaseDomain
 import org.maurodata.plugin.sql.database.SQLReadQueryValidator
+import net.sf.jsqlparser.statement.select.Select
 
 import java.nio.file.Files
 import java.nio.file.Path
@@ -44,13 +45,17 @@ final class QueryDirectorySource {
                 String table = filename.substring(0, filename.length() - 4)
                 if (!schema.trim() || !table.trim()) throw new IllegalArgumentException("Invalid query file path: ${relative}")
                 String sql = Files.readString(file)
-                String checked
+                Select parsed
                 try {
-                    checked = SQLReadQueryValidator.validate(sql, dialect.lookupQueryUsesSquareBracketIdentifiers())
+                    parsed = SQLReadQueryValidator.validateSelect(sql, dialect.lookupQueryUsesSquareBracketIdentifiers())
                 } catch (IllegalArgumentException exception) {
                     throw new IllegalArgumentException("Invalid query file '${relative}': ${exception.message}", exception)
                 }
-                if (containsBindParameter(checked)) throw new IllegalArgumentException("Query file '${relative}' contains a parameter; query source files must not use parameters")
+                if (SQLReadQueryValidator.containsBindParameter(parsed)) {
+                    throw new IllegalArgumentException("Query file '${relative}' contains a parameter; query source files must not use parameters")
+                }
+                // Re-render the parsed statement so trailing comments or separators cannot escape the derived table.
+                String checked = parsed.toString()
                 String key = SQLDatabaseDomain.virtualRelationKey(schema, table)
                 if (queries.containsKey(key)) throw new IllegalArgumentException("Duplicate query relation '${key}'")
                 queries[key] = checked
@@ -144,42 +149,4 @@ final class QueryDirectorySource {
         rows
     }
 
-    private static boolean containsBindParameter(String sql) {
-        int index = 0
-        char quote = (char) 0
-        while (index < sql.length()) {
-            char current = sql.charAt(index)
-            if (quote != (char) 0) {
-                if (current == quote) {
-                    if (index + 1 < sql.length() && sql.charAt(index + 1) == quote) index++
-                    else quote = (char) 0
-                }
-                index++
-                continue
-            }
-            if (current == '\'' || current == '"' || current == '`' || current == '[') {
-                quote = current == '[' ? ']' as char : current
-                index++
-                continue
-            }
-            if (current == '-' && index + 1 < sql.length() && sql.charAt(index + 1) == '-') {
-                index += 2
-                while (index < sql.length() && sql.charAt(index) != '\n') index++
-                continue
-            }
-            if (current == '/' && index + 1 < sql.length() && sql.charAt(index + 1) == '*') {
-                int end = sql.indexOf('*/', index + 2)
-                if (end < 0) return false // malformed comments are rejected by the SQL parser
-                index = end + 2
-                continue
-            }
-            if (current == '?' || current == '$' && index + 1 < sql.length() && Character.isDigit(sql.charAt(index + 1))) return true
-            if (current == ':' && index + 1 < sql.length() && Character.isJavaIdentifierStart(sql.charAt(index + 1)) &&
-                (index == 0 || sql.charAt(index - 1) != ':')) return true
-            if (current == '@' && index + 1 < sql.length() && sql.charAt(index + 1) != '@' &&
-                Character.isJavaIdentifierStart(sql.charAt(index + 1)) && (index == 0 || sql.charAt(index - 1) != '@')) return true
-            index++
-        }
-        false
-    }
 }

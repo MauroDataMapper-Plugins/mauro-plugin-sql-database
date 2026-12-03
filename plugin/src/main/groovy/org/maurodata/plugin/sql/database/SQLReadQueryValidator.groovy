@@ -2,6 +2,11 @@ package org.maurodata.plugin.sql.database
 
 import groovy.transform.CompileStatic
 import net.sf.jsqlparser.parser.CCJSqlParserUtil
+import net.sf.jsqlparser.expression.ExpressionVisitorAdapter
+import net.sf.jsqlparser.expression.JdbcNamedParameter
+import net.sf.jsqlparser.expression.JdbcParameter
+import net.sf.jsqlparser.expression.NumericBind
+import net.sf.jsqlparser.expression.UserVariable
 import net.sf.jsqlparser.statement.Statement
 import net.sf.jsqlparser.statement.ParenthesedStatement
 import net.sf.jsqlparser.statement.delete.ParenthesedDelete
@@ -9,6 +14,7 @@ import net.sf.jsqlparser.statement.insert.ParenthesedInsert
 import net.sf.jsqlparser.statement.select.PlainSelect
 import net.sf.jsqlparser.statement.select.ParenthesedSelect
 import net.sf.jsqlparser.statement.select.Select
+import net.sf.jsqlparser.statement.select.SelectVisitorAdapter
 import net.sf.jsqlparser.statement.select.SetOperationList
 import net.sf.jsqlparser.statement.select.WithItem
 import net.sf.jsqlparser.statement.update.ParenthesedUpdate
@@ -19,6 +25,11 @@ final class SQLReadQueryValidator {
     private SQLReadQueryValidator() {}
 
     static String validate(String sql, boolean squareBracketIdentifiers = false) {
+        validateSelect(sql, squareBracketIdentifiers).toString()
+    }
+
+    /** Parses and validates a read query, returning the AST for further structural checks. */
+    static Select validateSelect(String sql, boolean squareBracketIdentifiers = false) {
         if (!sql?.trim()) throw invalid('query is empty')
 
         List<Statement> statements
@@ -39,8 +50,16 @@ final class SQLReadQueryValidator {
         Select select = (Select) statements[0]
         if (!isSafeSelect(select)) throw invalid('data-changing, locking, or SELECT INTO clauses are not allowed')
 
-        // Re-render the parsed statement so trailing comments or separators cannot escape the derived table.
-        select.toString()
+        select
+    }
+
+    /** Detects SQL parameter nodes in a validated query without scanning literals or comments. */
+    static boolean containsBindParameter(Select select) {
+        BindParameterVisitor expressionVisitor = new BindParameterVisitor()
+        SelectVisitorAdapter<Void> selectVisitor = new SelectVisitorAdapter<>(expressionVisitor)
+        expressionVisitor.setSelectVisitor(selectVisitor)
+        select.accept(selectVisitor, null)
+        expressionVisitor.found
     }
 
     private static boolean isSafeSelect(Select select) {
@@ -70,5 +89,33 @@ final class SQLReadQueryValidator {
 
     private static IllegalArgumentException invalid(String reason) {
         new IllegalArgumentException("Lookup SQL must be a single parsed SELECT or WITH query: ${reason}")
+    }
+
+    private static final class BindParameterVisitor extends ExpressionVisitorAdapter<Void> {
+        boolean found
+
+        @Override
+        <S> Void visit(JdbcParameter parameter, S context) {
+            found = true
+            null
+        }
+
+        @Override
+        <S> Void visit(JdbcNamedParameter parameter, S context) {
+            found = true
+            null
+        }
+
+        @Override
+        <S> Void visit(NumericBind parameter, S context) {
+            found = true
+            null
+        }
+
+        @Override
+        <S> Void visit(UserVariable variable, S context) {
+            if (!variable.doubleAdd) found = true
+            null
+        }
     }
 }
