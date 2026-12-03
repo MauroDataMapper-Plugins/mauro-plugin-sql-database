@@ -37,4 +37,20 @@ class SQLReadQueryValidatorSpec extends Specification {
             'SELECT * FROM'
         ]
     }
+
+    def 'detects each supported query parameter form in the parsed AST'() {
+        expect:
+        SQLReadQueryValidator.containsBindParameter(SQLReadQueryValidator.validateSelect("SELECT * FROM records WHERE id = ${parameter}"))
+
+        where:
+        parameter << ['?', '?4', '$1', ':recordId', '@recordId', ':1']
+    }
+
+    def 'does not detect parameter-like text inside SQL literals, identifiers, comments or system variables'() {
+        given:
+        def select = SQLReadQueryValidator.validateSelect("SELECT '?', ':name', '@identifier', [@column], @@identity -- ? :ignored @ignored\n", true)
+
+        expect:
+        !SQLReadQueryValidator.containsBindParameter(select)
+    }
 }

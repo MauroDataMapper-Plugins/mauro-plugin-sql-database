@@ -9,6 +9,7 @@ import org.maurodata.plugin.sql.database.source.SQLSourceConnectionFactory
 import org.maurodata.plugin.sql.database.source.LookupSourceRuntime
 import org.maurodata.plugin.sql.database.source.SourceConnectionDefinition
 import org.maurodata.plugin.sql.database.source.SourceConnectionsConfig
+import org.maurodata.plugin.sql.database.source.QueryDirectorySource
 import picocli.CommandLine.Command
 import picocli.CommandLine.Option
 
@@ -17,7 +18,7 @@ import java.io.Closeable
 
 /** Shared CLI entry point selecting a typed source from connections YAML. */
 @Command(name = 'catalogue', description = [
-    'Catalogue one or more named SQL Server, Oracle, Databricks, or CSV sources from connections YAML.',
+    'Catalogue one or more named SQL Server, Oracle, Databricks, CSV, or query-directory sources from connections YAML.',
     'Secrets may be literal YAML values or environment-variable references; see README for the YAML syntax.',
     'Use --enum-lookup-source to search another named connection before falling back to the source.',
     'Example: catalogue --connections connections.yaml --source caboodle --source extracts --output catalogue.json --output-model-structure VERSIONED_FOLDER'
@@ -25,6 +26,9 @@ import java.io.Closeable
     sortOptions = true, sortSynopsis = false)
 @CompileStatic
 class SourceCatalogueCommand extends SQLDatabaseCommandSupport {
+
+    private SourceConnectionsConfig loadedConnections
+    private Map<String, QueryDirectorySource> loadedQuerySources = [:]
 
     @Option(names = ['--connections'], description = 'YAML file containing named typed connections; settings are validated by source type.', required = true, order = 1)
     String connectionsPath
@@ -73,11 +77,15 @@ class SourceCatalogueCommand extends SQLDatabaseCommandSupport {
             (sourceNames.size() > 1 || catalogAsDataModel == false)) {
             throw new IllegalArgumentException('This import could produce multiple DataModels; use --output-model-structure VERSIONED_FOLDER')
         }
+        loadedConnections = SourceConnectionsConfig.load(connectionsPath)
+        loadedQuerySources = [:]
+        for (String sourceName : sourceNames) validateSourceDefinition(loadedConnections.get(sourceName), loadedConnections)
+        if (enumLookupSourceName) validateSourceDefinition(loadedConnections.get(enumLookupSourceName), loadedConnections)
     }
 
     @Override
     protected List<DataModel> importDataModels(ApplicationContext applicationContext, SQLRunSummary runSummary) {
-        SourceConnectionsConfig connections = SourceConnectionsConfig.load(connectionsPath)
+        SourceConnectionsConfig connections = loadedConnections ?: SourceConnectionsConfig.load(connectionsPath)
         List<SourceConnectionDefinition> sources = sourceNames.collect { String name -> connections.get(name) }
         SourceConnectionDefinition lookupDefinition = enumLookupSourceName ? connections.get(enumLookupSourceName) : null
         LookupSourceRuntime lookupRuntime = null
@@ -85,18 +93,24 @@ class SourceCatalogueCommand extends SQLDatabaseCommandSupport {
         List<DataModel> allDataModels = []
         try {
             if (lookupDefinition != null) {
-                SQLDatabaseDomain lookupDomain = SQLSourceConnectionFactory.createDomain(lookupDefinition)
-                String lookupCatalog = SQLSourceConnectionFactory.catalogName(lookupDefinition)
-                Map<String, Object> lookupParameters = SQLSourceConnectionFactory.datasourceParameters(lookupDefinition)
+                SourceConnectionDefinition lookupDatabaseDefinition = databaseDefinition(lookupDefinition, connections)
+                SQLDatabaseDomain lookupDomain = SQLSourceConnectionFactory.createDomain(lookupDatabaseDefinition)
+                QueryDirectorySource lookupQueries = querySource(lookupDefinition, lookupDatabaseDefinition, lookupDomain)
+                if (lookupQueries != null) lookupDomain.virtualRelations = lookupQueries.queries
+                String lookupCatalog = SQLSourceConnectionFactory.catalogName(lookupDatabaseDefinition)
+                Map<String, Object> lookupParameters = SQLSourceConnectionFactory.datasourceParameters(lookupDatabaseDefinition)
                 if (tempDirectory != null) lookupParameters.tempDirectory = tempDirectory
                 lookupDataSource = lookupDomain.getDatasource(lookupParameters, lookupCatalog)
                 lookupRuntime = new LookupSourceRuntime(enumLookupSourceName, lookupDomain, lookupDataSource,
                     lookupParameters, lookupCatalog)
             }
             sources.each { SourceConnectionDefinition source ->
-                SQLDatabaseDomain domain = SQLSourceConnectionFactory.createDomain(source)
-                String catalogName = SQLSourceConnectionFactory.catalogName(source)
-                Map<String, Object> importParameters = SQLSourceConnectionFactory.datasourceParameters(source)
+                SourceConnectionDefinition databaseDefinition = databaseDefinition(source, connections)
+                SQLDatabaseDomain domain = SQLSourceConnectionFactory.createDomain(databaseDefinition)
+                QueryDirectorySource queryDirectory = querySource(source, databaseDefinition, domain)
+                if (queryDirectory != null) domain.virtualRelations = queryDirectory.queries
+                String catalogName = SQLSourceConnectionFactory.catalogName(databaseDefinition)
+                Map<String, Object> importParameters = SQLSourceConnectionFactory.datasourceParameters(databaseDefinition)
                 importParameters.putAll([
                     databaseNames: [catalogName],
                     catalogAsDataModel: catalogAsDataModel,
@@ -116,6 +130,7 @@ class SourceCatalogueCommand extends SQLDatabaseCommandSupport {
                     lookupSourceRuntime: lookupRuntime,
                     runSourceName: sources.size() > 1 ? source.name : null
                 ])
+                if (queryDirectory != null) importParameters.queryDirectorySource = queryDirectory
                 DataSource dataSource = null
                 try {
                     dataSource = domain.getDatasource(importParameters, catalogName)
@@ -129,6 +144,28 @@ class SourceCatalogueCommand extends SQLDatabaseCommandSupport {
         } finally {
             closeDataSource(lookupDataSource)
         }
+    }
+
+    private static SourceConnectionDefinition databaseDefinition(SourceConnectionDefinition source, SourceConnectionsConfig connections) {
+        if (source.type != 'query') return source
+        SQLSourceConnectionFactory.validateSettings(source)
+        String connectionName = source.settings.connection?.toString()
+        SourceConnectionDefinition database = connections.get(connectionName)
+        if (database.type in ['query']) throw new IllegalArgumentException("Query source '${source.name}' must reference a database or CSV connection, not another query source")
+        database
+    }
+
+    private void validateSourceDefinition(SourceConnectionDefinition source, SourceConnectionsConfig connections) {
+        SourceConnectionDefinition database = databaseDefinition(source, connections)
+        SQLDatabaseDomain domain = SQLSourceConnectionFactory.createDomain(database)
+        if (source.type == 'query') loadedQuerySources[source.name] = QueryDirectorySource.load(source.settings.path, domain)
+    }
+
+    private QueryDirectorySource querySource(SourceConnectionDefinition source,
+                                             SourceConnectionDefinition database,
+                                             SQLDatabaseDomain dialect) {
+        if (source.type != 'query') return null
+        loadedQuerySources[source.name] ?: QueryDirectorySource.load(source.settings.path, dialect)
     }
 
     private static void closeDataSource(DataSource dataSource) {

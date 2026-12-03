@@ -34,4 +34,21 @@ class SQLDatabaseLookupDialectSpec extends Specification {
         where:
         dialect << [new SQLServerSQLDatabaseDomain(), new OracleSQLDatabaseDomain(), new DatabricksSQLDatabaseDomain()]
     }
+
+    def 'vendor profiling path resolves a query-backed virtual relation'() {
+        given:
+        String query = 'SELECT 1 AS result_value'
+        dialect.virtualRelations = [(SQLDatabaseDomain.virtualRelationKey('clinical', 'diagnoses')): query]
+
+        when:
+        String path = dialect.pathToTable('warehouse', 'clinical', 'diagnoses')
+
+        then:
+        path.contains(query)
+        path.contains('diagnoses')
+        !path.contains('warehouse')
+
+        where:
+        dialect << [new SQLServerSQLDatabaseDomain(), new OracleSQLDatabaseDomain(), new DatabricksSQLDatabaseDomain()]
+    }
 }

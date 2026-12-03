@@ -12,6 +12,7 @@ import org.maurodata.domain.facet.SummaryMetadataReport
 import org.maurodata.domain.facet.SummaryMetadataType
 import org.maurodata.domain.model.AdministeredItem
 import org.maurodata.plugin.sql.database.source.LookupSourceRuntime
+import org.maurodata.plugin.sql.database.source.QueryDirectorySource
 import org.maurodata.plugin.sql.database.EnumerationLookupResolver
 
 import groovy.json.JsonBuilder
@@ -208,7 +209,16 @@ class SQLDatabaseDomainImporter {
         }
 
         // Import schemas
-        List<Map<String, Object>> schemaResults = queryForSchema(connection, databaseName, importParams.schemaNames as List<String>, importParams.excludeSchemaNames as List<String>)
+        QueryDirectorySource querySource = importParams.queryDirectorySource instanceof QueryDirectorySource ?
+            (QueryDirectorySource) importParams.queryDirectorySource : null
+        List<Map<String, Object>> schemaResults = (querySource == null ?
+            queryForSchema(connection, databaseName, importParams.schemaNames as List<String>, importParams.excludeSchemaNames as List<String>) :
+            querySource.schemaRows(databaseName).findAll { Map<String, Object> row ->
+                List<String> included = importParams.schemaNames as List<String>
+                List<String> excluded = importParams.excludeSchemaNames as List<String>
+                (included == null || included.isEmpty() || included.contains(row.schema_name)) &&
+                    (excluded == null || !excluded.contains(row.schema_name))
+            })
             .findAll { Map<String, Object> row -> !importConfig.excluded(row.schema_name as String) }
         log.debug("schemaResults ${schemaResults.toString()}")
 
@@ -239,14 +249,21 @@ class SQLDatabaseDomainImporter {
             }
         }
 
-        List<Map<String, Object>> tableResults = queryForTables(connection, databaseName, importParams.schemaNames as List<String>, importParams.excludeSchemaNames as List<String>, importParams.excludeTablesLike as List<String>, importParams.includeTablesLike as List<String>, importParams.includeViews as boolean)
+        List<Map<String, Object>> tableResults = (querySource == null ?
+            queryForTables(connection, databaseName, importParams.schemaNames as List<String>, importParams.excludeSchemaNames as List<String>, importParams.excludeTablesLike as List<String>, importParams.includeTablesLike as List<String>, importParams.includeViews as boolean) :
+            querySource.tableRows(databaseName, importParams.includeTablesLike as List<String>, importParams.excludeTablesLike as List<String>).findAll { Map<String, Object> row ->
+                List<String> included = importParams.schemaNames as List<String>
+                List<String> excluded = importParams.excludeSchemaNames as List<String>
+                (included == null || included.isEmpty() || included.contains(row.table_schema)) &&
+                    (excluded == null || !excluded.contains(row.table_schema))
+            })
             .findAll { Map<String, Object> row -> !importConfig.excluded(row.table_schema as String, row.table_name as String) }
         log.info("tables (${tableResults.size()}) ")
         log.debug("tableResults ${tableResults.toString()}")
 
         tableResults.parallelStream().forEach {tableMap ->
 
-            boolean canReadTable=databaseDomain.canReadTable(connection,(String) tableMap.table_catalog, (String) tableMap.table_schema, (String) tableMap.table_name)
+            boolean canReadTable=querySource != null || databaseDomain.canReadTable(connection,(String) tableMap.table_catalog, (String) tableMap.table_schema, (String) tableMap.table_name)
 
             if(!canReadTable)
             {
@@ -292,7 +309,9 @@ class SQLDatabaseDomainImporter {
         Set<List<String>> cataloguedObjectIds = tableResults.collect { Map<String, Object> row ->
             [row.table_catalog?.toString(), row.table_schema?.toString(), row.table_name?.toString()]
         } as Set<List<String>>
-        List<Map<String, Object>> columnResults = queryForColumns(connection, databaseName, importParams.schemaNames as List<String>, importParams.excludeSchemaNames as List<String>, importParams.excludeTablesLike as List<String>, importParams.includeTablesLike as List<String>)
+        List<Map<String, Object>> columnResults = (querySource == null ?
+            queryForColumns(connection, databaseName, importParams.schemaNames as List<String>, importParams.excludeSchemaNames as List<String>, importParams.excludeTablesLike as List<String>, importParams.includeTablesLike as List<String>) :
+            querySource.columnRows(connection, databaseDomain, databaseName, tableResults))
             .findAll { Map<String, Object> row ->
                 List<String> objectId = [row.table_catalog?.toString(), row.table_schema?.toString(), row.table_name?.toString()]
                 cataloguedObjectIds.contains(objectId) && !importConfig.excluded(row.table_schema as String, row.table_name as String, row.column_name as String)

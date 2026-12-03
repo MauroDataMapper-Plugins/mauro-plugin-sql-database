@@ -219,7 +219,7 @@ class SQLServerSQLDatabaseDomain extends SQLDatabaseDomain {
     }
 
     boolean canReadTable(Connection connection, String catalogName, String schemaName, String tableName){
-        String query = "select TOP 1 1 from ${escapeIdentifier(catalogName)}.${escapeIdentifier(schemaName)}.${escapeIdentifier(tableName)}"
+        String query = "select TOP 1 1 from ${pathToTable(catalogName, schemaName, tableName)}"
 
         try (PreparedStatement checkStatement = connection.prepareStatement(query)) {
 
@@ -296,7 +296,7 @@ ORDER BY (SELECT NULL)
                                 ${escapeIdentifier(columnName)},
                                 ${codeValue} AS [cv],
                                 ${description} AS [d]
-                            FROM ${escapeIdentifier(catalogName)}.${escapeIdentifier(schemaName)}.${escapeIdentifier(tableName)}
+                            FROM ${pathToTable(catalogName, schemaName, tableName)}
                             GROUP BY ${escapeIdentifier(columnName)}
                             ORDER BY ${escapeIdentifier(columnName)}
                             OFFSET 0 ROWS FETCH NEXT ${MAX_ENUMERATION_VALUES} ROWS ONLY
@@ -321,7 +321,7 @@ ORDER BY (SELECT NULL)
                         ${escapeIdentifier(columnName)},
                         ${codeValue} AS [v],
                         ${count} AS [c]
-                    FROM ${escapeIdentifier(catalogName)}.${escapeIdentifier(schemaName)}.${escapeIdentifier(tableName)}
+                    FROM ${pathToTable(catalogName, schemaName, tableName)}
                     GROUP BY ${escapeIdentifier(columnName)}
                     ORDER BY ${escapeIdentifier(columnName)}
                     OFFSET 0 ROWS FETCH NEXT ${MAX_ENUMERATION_VALUES} ROWS ONLY
@@ -356,7 +356,7 @@ ORDER BY (SELECT NULL)
                             FROM
                             (
                                 SELECT ${century} AS century
-                                FROM ${escapeIdentifier(catalogName)}.${escapeIdentifier(schemaName)}.${escapeIdentifier(tableName)}
+                                FROM ${pathToTable(catalogName, schemaName, tableName)}
                             ) AS x
                             WHERE century IS NOT NULL
                             GROUP BY century
@@ -392,7 +392,7 @@ ORDER BY (SELECT NULL)
                             FROM
                             (
                                 SELECT ${decade} AS decade
-                                FROM ${escapeIdentifier(catalogName)}.${escapeIdentifier(schemaName)}.${escapeIdentifier(tableName)}
+                                FROM ${pathToTable(catalogName, schemaName, tableName)}
                             ) AS x
                             WHERE decade IS NOT NULL
                             GROUP BY decade
@@ -427,7 +427,7 @@ ORDER BY (SELECT NULL)
                             FROM
                             (
                                 SELECT ${year} AS [year]
-                                FROM ${escapeIdentifier(catalogName)}.${escapeIdentifier(schemaName)}.${escapeIdentifier(tableName)}
+                                FROM ${pathToTable(catalogName, schemaName, tableName)}
                             ) AS x
                             WHERE [year] IS NOT NULL
                             GROUP BY [year]
@@ -463,7 +463,7 @@ ORDER BY (SELECT NULL)
                                 SELECT
                                     ${year} AS [year],
                                     ${month} AS [month]
-                                FROM ${escapeIdentifier(catalogName)}.${escapeIdentifier(schemaName)}.${escapeIdentifier(tableName)}
+                                FROM ${pathToTable(catalogName, schemaName, tableName)}
                             ) AS x
                             WHERE [year] IS NOT NULL AND [month] IS NOT NULL
                             GROUP BY [year], [month]
@@ -501,7 +501,7 @@ ORDER BY (SELECT NULL)
                                     ${year} AS [year],
                                     ${month} AS [month],
                                     ${day} AS [day]
-                                FROM ${escapeIdentifier(catalogName)}.${escapeIdentifier(schemaName)}.${escapeIdentifier(tableName)}
+                                FROM ${pathToTable(catalogName, schemaName, tableName)}
                             ) AS x
                             WHERE [year] IS NOT NULL AND [month] IS NOT NULL AND [day] IS NOT NULL
                             GROUP BY [year], [month], [day]
@@ -535,7 +535,7 @@ ORDER BY (SELECT NULL)
                             FROM
                             (
                                 SELECT ${binStart} AS binStart
-                                FROM ${escapeIdentifier(catalogName)}.${escapeIdentifier(schemaName)}.${escapeIdentifier(tableName)}
+                                FROM ${pathToTable(catalogName, schemaName, tableName)}
                             ) AS x
                             WHERE binStart IS NOT NULL
                             GROUP BY binStart

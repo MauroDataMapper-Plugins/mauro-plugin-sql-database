@@ -244,7 +244,10 @@ class DuckDBCSVSQLDatabaseDomain extends SQLDatabaseDomain {
     String escapeIdentifier(String name) { escape(name) }
 
     @Override
-    String pathToTable(String catalogName, String schemaName, String tableName) { escape(schemaName) + '.' + escape(tableName) }
+    String pathToTable(String catalogName, String schemaName, String tableName) {
+        String query = virtualRelations[virtualRelationKey(schemaName, tableName)]
+        query ? '(' + query + ') AS ' + escape(tableName) : escape(schemaName) + '.' + escape(tableName)
+    }
 
     @Override
     String lookupCodeDescriptionSql(String display, String value, String table, String identifier) {

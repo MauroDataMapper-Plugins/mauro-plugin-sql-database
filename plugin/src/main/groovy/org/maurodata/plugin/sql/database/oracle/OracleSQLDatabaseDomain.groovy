@@ -176,7 +176,7 @@ FROM dual
 
     boolean canReadTable(Connection connection, String catalogName, String schemaName, String tableName){
 
-        String query = "select 1 from ${escapeIdentifier(schemaName)}.${escapeIdentifier(tableName)} FETCH FIRST 1 ROWS ONLY"
+        String query = "select 1 from ${pathToTable(catalogName, schemaName, tableName)} FETCH FIRST 1 ROWS ONLY"
 
         try (PreparedStatement checkStatement = connection.prepareStatement(query)) {
 
@@ -275,7 +275,7 @@ FROM dual
                         SELECT DISTINCT
                             ${codeValue} AS "code_value",
                             ${description} AS "description"
-                        FROM ${escapeIdentifier(schemaName)}.${escapeIdentifier(tableName)}
+                        FROM ${pathToTable(catalogName, schemaName, tableName)}
                         GROUP BY ${escapeIdentifier(columnName)}
                         ORDER BY "code_value"
                         FETCH FIRST ${MAX_ENUMERATION_VALUES} ROWS ONLY
@@ -298,7 +298,7 @@ FROM dual
                 SELECT
                     ${codeValue} AS ${escapeIdentifier('__value')},
                     COUNT(*) AS "count"
-                FROM ${escapeIdentifier(schemaName)}.${escapeIdentifier(tableName)}
+                FROM ${pathToTable(catalogName, schemaName, tableName)}
                 GROUP BY ${codeValue}
                 ORDER BY ${codeValue}
                 FETCH FIRST ${MAX_ENUMERATION_VALUES} ROWS ONLY
@@ -330,7 +330,7 @@ FROM dual
                     FROM
                     (
                         SELECT ${century} AS "century"
-                        FROM ${escapeIdentifier(schemaName)}.${escapeIdentifier(tableName)}
+                        FROM ${pathToTable(catalogName, schemaName, tableName)}
                     )
                     WHERE "century" IS NOT NULL
                     GROUP BY "century"
@@ -361,7 +361,7 @@ FROM dual
                     FROM
                     (
                         SELECT ${decade} AS "decade"
-                        FROM ${escapeIdentifier(schemaName)}.${escapeIdentifier(tableName)}
+                        FROM ${pathToTable(catalogName, schemaName, tableName)}
                     )
                     WHERE "decade" IS NOT NULL
                     GROUP BY "decade"
@@ -392,7 +392,7 @@ FROM dual
                     FROM
                     (
                         SELECT ${year} AS "year"
-                        FROM ${escapeIdentifier(schemaName)}.${escapeIdentifier(tableName)}
+                        FROM ${pathToTable(catalogName, schemaName, tableName)}
                     )
                     WHERE "year" IS NOT NULL
                     GROUP BY "year"
@@ -424,7 +424,7 @@ FROM dual
                         SELECT
                             ${year} AS "year",
                             ${month} AS "month"
-                        FROM ${escapeIdentifier(schemaName)}.${escapeIdentifier(tableName)}
+                        FROM ${pathToTable(catalogName, schemaName, tableName)}
                     )
                     WHERE "year" IS NOT NULL AND "month" IS NOT NULL
                     GROUP BY "year", "month"
@@ -458,7 +458,7 @@ FROM dual
                             ${year} AS "year",
                             ${month} AS "month",
                             ${day} AS "day"
-                        FROM ${escapeIdentifier(schemaName)}.${escapeIdentifier(tableName)}
+                        FROM ${pathToTable(catalogName, schemaName, tableName)}
                     )
                     WHERE "year" IS NOT NULL AND "month" IS NOT NULL AND "day" IS NOT NULL
                     GROUP BY "year", "month", "day"
@@ -488,7 +488,7 @@ FROM dual
                     FROM
                     (
                         SELECT ${binStart} AS "binStart"
-                        FROM ${escapeIdentifier(schemaName)}.${escapeIdentifier(tableName)}
+                        FROM ${pathToTable(catalogName, schemaName, tableName)}
                     )
                     WHERE "binStart" IS NOT NULL
                     GROUP BY "binStart"
@@ -639,5 +639,8 @@ FROM dual
         return "q'[${string}]'"
     }
 
-    String pathToTable(String catalogName, String schemaName, String tableName) {"${escapeIdentifier(schemaName)}.${escapeIdentifier(tableName)}"}
+    String pathToTable(String catalogName, String schemaName, String tableName) {
+        String query = virtualRelations[virtualRelationKey(schemaName, tableName)]
+        query ? "(${query}) ${escapeIdentifier(tableName)}" : "${escapeIdentifier(schemaName)}.${escapeIdentifier(tableName)}"
+    }
 }

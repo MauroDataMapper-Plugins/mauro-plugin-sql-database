@@ -15,7 +15,8 @@ final class SQLSourceConnectionFactory {
                     'authenticationScheme', 'integratedSecurity', 'ssl', 'serverInstance'] as Set<String>,
         oracle: ['host', 'port', 'service', 'username', 'password'] as Set<String>,
         databricks: ['host', 'port', 'catalog', 'httpPath', 'defaultSchema', 'ssl', 'accessToken'] as Set<String>,
-        csv: ['path', 'catalog', 'firstRowIsHeader', 'detectTypes', 'headers'] as Set<String>
+        csv: ['path', 'catalog', 'firstRowIsHeader', 'detectTypes', 'headers'] as Set<String>,
+        query: ['path', 'connection'] as Set<String>
     ]
 
     private SQLSourceConnectionFactory() {}
@@ -80,12 +81,13 @@ final class SQLSourceConnectionFactory {
         parameters
     }
 
-    private static void validateSettings(SourceConnectionDefinition definition) {
+    static void validateSettings(SourceConnectionDefinition definition) {
         Set<String> allowed = ALLOWED_SETTINGS[definition.type]
         if (allowed == null) throw new IllegalArgumentException("Unsupported source type '${definition.type}'")
         List<String> unknown = definition.settings.keySet().findAll { String name -> !allowed.contains(name) }.sort()
         if (unknown) throw new IllegalArgumentException("Connection '${definition.name}' has unsupported '${definition.type}' settings: ${unknown.join(', ')}")
-        if (definition.type == 'csv') requireValue(definition, 'path')
+        if (definition.type == 'csv' || definition.type == 'query') requireValue(definition, 'path')
+        if (definition.type == 'query') requireValue(definition, 'connection')
         if (definition.type == 'databricks') {
             requireValue(definition, 'host')
             requireValue(definition, 'httpPath')
