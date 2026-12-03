@@ -85,6 +85,24 @@ extract files. Some generated metadata, such as counts, histograms and lookup
 values, is derived from source data; operators should configure and review it
 according to the policies of their environment.
 
+### Walk-throughs and recipes
+
+Choose the walk-through closest to the job in front of you. Each one uses
+example names and paths that you can replace with your own data and connection
+details; none requires a checkout of this repository or another plugin
+repository. You need the standalone CLI JAR and Java 17+.
+
+- [Catalogue a relational database](docs/recipes/catalogue-a-database.md) —
+  define a named connection, check it, and create a first catalogue.
+- [Catalogue extracted CSV files](docs/recipes/catalogue-csv-extracts.md) —
+  describe an extract that is already on disk, including a directory layout.
+- [Make a menu from curated queries](docs/recipes/catalogue-curated-queries.md) —
+  treat selected read-only SQL queries as virtual tables for a catalogue run.
+- [Use a separate lookup source](docs/recipes/use-a-separate-lookup-source.md) —
+  match coded values to descriptions held in another source.
+- [Check a connection before cataloguing](docs/recipes/test-a-connection.md) —
+  use the connection check to catch configuration and reachability problems.
+
 ## CLI usage
 
 The standalone CLI exposes one cataloguing workflow. Select one or more
@@ -112,9 +130,9 @@ This creates `cli/build/libs/mauro-plugin-sql-database-cli-0.0.2-SNAPSHOT-standa
 
 Use `--help` at the root or after `catalogue` to see the shared options.
 
-Use `test-connection --connections connections.yaml --connection warehouse` as
-a preflight check. It validates the named settings and opens then closes a
-database connection without running a catalogue query. For CSV it checks that
+Use `test-connection --connections connections.yaml --connection warehouse`
+to check the named settings and confirm that a database connection can be
+opened and closed without running a catalogue query. For CSV it checks that
 the configured source path is readable. For a query source it also validates
 all SQL files before checking the backing connection.
 
@@ -193,15 +211,19 @@ nested directory levels are rejected. The connection settings
 CSV sources use the same catalogue and lookup harness as relational connections.
 
 Query sources use the same harness and are selected with `--source` or
-`--enum-lookup-source`. Each `.sql` file represents one virtual relation: files
-at the root belong to the `main` schema and files in immediate child
-directories use the directory name as their schema. Queries must be a single
-read-only `SELECT` or `WITH` statement and must not contain bind parameters.
-The tool validates all query files before connecting, uses JDBC result metadata
-to discover output columns (including their SQL aliases), and retains the SQL
-as `source_code` metadata. If a driver only provides metadata after execution,
-the tool requests at most one result row. Queries are treated as derived
-relations during the run; the tool does not create database views.
+`--enum-lookup-source`. Each `.sql` file is treated as a table for that
+catalogue run. Files at the root belong to the `main` schema; files in an
+immediate child directory use that directory's name as their schema. Each
+query must be one read-only `SELECT` or `WITH` statement and cannot ask for
+parameter values.
+The tool validates all query files before connecting and asks the database
+driver for the output columns (including SQL aliases). The originating SQL is
+not included in the catalogue, so the output describes the results without
+exposing the query text. If sharing the originating SQL is appropriate, use
+`--include-query-source-code` to include it as `source_code` metadata. If a
+driver can only describe the output after a query starts, the tool requests at
+most one row for that check. The queries act like tables during the run; the
+tool does not create database views.
 
 ```yaml
 connections:
@@ -252,8 +274,8 @@ Runs log the selected database/catalog and connection host. Credentials are not 
 
 All catalogue runs support the same run controls:
 
-- `--keep-min-max-values` retains exact `min_value` and `max_value` column metadata. By default these potentially sensitive values are removed just before JSON export; the importer still uses them internally for histogram generation.
-- `--no-generate-summary-metadata` skips enumeration and date/numeric histogram queries and SummaryMetadata facets. Use it when those additional queries are not appropriate for the source or the catalogue purpose. It still creates `entropy`, `imbalance`, and `suggestionIndex` quality metadata.
+- `--keep-min-max-values` includes the exact lowest and highest observed values in the catalogue. They are omitted by default because exact values can reveal sensitive information.
+- `--no-generate-summary-metadata` skips optional column distributions and summary queries when those are not suitable for the source or catalogue purpose. It still creates the `entropy`, `imbalance`, and `suggestionIndex` quality measures.
 - `--temp <directory>` selects the workspace for temporary and transitional files. The directory is created if needed and the tool removes its per-run workspace afterwards. It currently applies to DuckDB-backed CSV sources.
 - `--log-file <path>` appends run logs to a file.
 - `--quiet` suppresses console log messages; file logging remains active.

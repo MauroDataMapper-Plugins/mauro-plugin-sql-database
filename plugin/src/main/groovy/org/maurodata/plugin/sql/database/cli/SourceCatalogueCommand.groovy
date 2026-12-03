@@ -119,6 +119,7 @@ class SourceCatalogueCommand extends SQLDatabaseCommandSupport {
                     excludeSchemaNames: excludeSchemaNames,
                     excludeTablesLike: excludeTablesLike,
                     includeTablesLike: includeTablesLike,
+                    includeQuerySourceCode: includeQuerySourceCode,
                     enumLookupRules: enumLookupRules,
                     enumGivenAdornment: enumGivenAdornment,
                     enumIgnoreColumn: enumIgnoreColumn,

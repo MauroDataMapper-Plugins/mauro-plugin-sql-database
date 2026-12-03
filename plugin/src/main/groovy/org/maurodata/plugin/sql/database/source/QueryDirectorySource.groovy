@@ -18,7 +18,7 @@ import java.sql.SQLException
 final class QueryDirectorySource {
     final Path directory
     final Map<String, String> queries
-    final Map<String, String> sourceCode
+    private final Map<String, String> sourceCode
 
     private QueryDirectorySource(Path directory, Map<String, String> queries, Map<String, String> sourceCode) {
         this.directory = directory
@@ -77,7 +77,8 @@ final class QueryDirectorySource {
         rows
     }
 
-    List<Map<String, Object>> tableRows(String catalogName, List<String> includeLike, List<String> excludeLike) {
+    List<Map<String, Object>> tableRows(String catalogName, List<String> includeLike, List<String> excludeLike,
+                                        boolean includeQuerySourceCode = false) {
         List<Map<String, Object>> rows = []
         for (String key : new TreeSet<String>(queries.keySet())) {
             String schema = key.substring(0, key.indexOf('\u0000'))
@@ -87,8 +88,10 @@ final class QueryDirectorySource {
             boolean excluded = false
             if (excludeLike != null) for (String part : excludeLike) if (table.toLowerCase(Locale.ROOT).contains(part.toLowerCase(Locale.ROOT))) excluded = true
             if (included && !excluded) {
-                rows.add([table_catalog: catalogName, table_schema: schema, table_name: table,
-                          table_type: 'QUERY', comment: null, source_code: sourceCode[key]] as Map<String, Object>)
+                Map<String, Object> row = [table_catalog: catalogName, table_schema: schema, table_name: table,
+                                           table_type: 'QUERY', comment: null] as Map<String, Object>
+                if (includeQuerySourceCode) row.source_code = sourceCode[key]
+                rows.add(row)
             }
         }
         rows

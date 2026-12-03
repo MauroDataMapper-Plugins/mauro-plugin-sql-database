@@ -17,4 +17,8 @@ abstract class SQLDatabaseCommandSupport extends SQLCommandSupport {
         description = 'Include views in the catalogue; disabled by default because reading them may be resource-intensive.',
         defaultValue = 'false', order = 25)
     Boolean includeViews = false
+
+    @Option(names = ['--include-query-source-code'],
+        description = 'Include originating SQL as source_code metadata for query sources; off by default.', order = 29)
+    boolean includeQuerySourceCode
 }
