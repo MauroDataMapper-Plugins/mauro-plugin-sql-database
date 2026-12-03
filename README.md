@@ -99,6 +99,7 @@ Use the shared catalogue command with named typed connections.
   -V, --version   Print version information and exit.
 Commands:
   catalogue  Catalogue one or more named sources defined in connections YAML
+  test-connection  Check a named source configuration and reachability
 ```
 
 Build the standalone JAR with Gradle:
@@ -110,6 +111,12 @@ Build the standalone JAR with Gradle:
 This creates `cli/build/libs/mauro-plugin-sql-database-cli-0.0.2-SNAPSHOT-standalone.jar`. It contains the CLI, database drivers, and runtime dependencies; running it needs Java 17 but does not need Gradle or dependency downloads. A database connection still requires network access to the selected database.
 
 Use `--help` at the root or after `catalogue` to see the shared options.
+
+Use `test-connection --connections connections.yaml --connection warehouse` as
+a preflight check. It validates the named settings and opens then closes a
+database connection without running a catalogue query. For CSV it checks that
+the configured source path is readable. For a query source it also validates
+all SQL files before checking the backing connection.
 
 The database account must have the permissions appropriate for the intended import.
 Lookup SQL is vendor-specific and must be one parsed `SELECT` or `WITH` query.
@@ -144,6 +151,11 @@ connections:
     type: csv
     settings:
       path: ./warehouse-csv
+  diagnosis-queries:
+    type: query
+    settings:
+      path: ./queries
+      connection: warehouse
 ```
 
 ```shell
@@ -169,6 +181,7 @@ against the catalogued source. Use the following typed settings:
 - `oracle`: `host`, `port`, `service`, optional `username` and `password`.
 - `databricks`: `host`, `port`, `catalog`, `defaultSchema`, `httpPath`, `ssl`, and `accessToken`.
 - `csv`: `path`, optional `catalog`, `firstRowIsHeader`, `detectTypes`, and `headers`.
+- `query`: `path` to a directory of SQL files and `connection` naming the database or CSV connection that executes them.
 
 Databricks connection URLs are constructed from validated fields. SQL Server,
 Oracle, and Databricks connections do not accept arbitrary JDBC URLs or property
@@ -178,6 +191,17 @@ files to the `main` schema and immediate child directories to schemas; deeper
 nested directory levels are rejected. The connection settings
 `firstRowIsHeader`, `detectTypes`, and `headers` control CSV parsing.
 CSV sources use the same catalogue and lookup harness as relational connections.
+
+Query sources use the same harness and are selected with `--source` or
+`--enum-lookup-source`. Each `.sql` file represents one virtual relation: files
+at the root belong to the `main` schema and files in immediate child
+directories use the directory name as their schema. Queries must be a single
+read-only `SELECT` or `WITH` statement and must not contain bind parameters.
+The tool validates all query files before connecting, uses JDBC result metadata
+to discover output columns (including their SQL aliases), and retains the SQL
+as `source_code` metadata. If a driver only provides metadata after execution,
+the tool requests at most one result row. Queries are treated as derived
+relations during the run; the tool does not create database views.
 
 ```yaml
 connections:

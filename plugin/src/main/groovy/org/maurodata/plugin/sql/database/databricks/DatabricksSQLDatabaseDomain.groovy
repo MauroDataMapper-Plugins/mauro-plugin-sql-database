@@ -142,7 +142,7 @@ class DatabricksSQLDatabaseDomain extends SQLDatabaseDomain {
     }
 
     boolean canReadTable(Connection connection, String catalogName, String schemaName, String tableName){
-        String query = "select 1 from ${escapeIdentifier(catalogName)}.${escapeIdentifier(schemaName)}.${escapeIdentifier(tableName)} limit 1"
+        String query = "select 1 from ${pathToTable(catalogName, schemaName, tableName)} limit 1"
 
         try (PreparedStatement checkStatement = connection.prepareStatement(query)) {
 
@@ -216,7 +216,7 @@ class DatabricksSQLDatabaseDomain extends SQLDatabaseDomain {
                         select distinct
                             ${codeValue} code_value,
                             ${description} description
-                        from ${escapeIdentifier(catalogName)}.${escapeIdentifier(schemaName)}.${escapeIdentifier(tableName)}
+                        from ${pathToTable(catalogName, schemaName, tableName)}
                         group by ${escapeIdentifier(columnName)}
                         order by code_value
                         LIMIT $MAX_ENUMERATION_VALUES
@@ -237,7 +237,7 @@ class DatabricksSQLDatabaseDomain extends SQLDatabaseDomain {
                 select
                     ${codeValue} __value,
                     count(*) count
-                from ${escapeIdentifier(catalogName)}.${escapeIdentifier(schemaName)}.${escapeIdentifier(tableName)}
+                from ${pathToTable(catalogName, schemaName, tableName)}
                 group by __value
                 order by __value
                 LIMIT ${MAX_ENUMERATION_VALUES}
@@ -258,7 +258,7 @@ class DatabricksSQLDatabaseDomain extends SQLDatabaseDomain {
                     FROM
                     (
                         SELECT ${century} century
-                        FROM ${escapeIdentifier(catalogName)}.${escapeIdentifier(schemaName)}.${escapeIdentifier(tableName)}
+                        FROM ${pathToTable(catalogName, schemaName, tableName)}
                     )
                     WHERE century IS NOT NULL
                     GROUP BY century
@@ -279,7 +279,7 @@ class DatabricksSQLDatabaseDomain extends SQLDatabaseDomain {
                     FROM
                     (
                         SELECT ${decade} decade
-                        FROM ${escapeIdentifier(catalogName)}.${escapeIdentifier(schemaName)}.${escapeIdentifier(tableName)}
+                        FROM ${pathToTable(catalogName, schemaName, tableName)}
                     )
                     WHERE decade IS NOT NULL
                     GROUP BY decade
@@ -302,7 +302,7 @@ class DatabricksSQLDatabaseDomain extends SQLDatabaseDomain {
                     FROM
                     (
                         SELECT ${year} year
-                        FROM ${escapeIdentifier(catalogName)}.${escapeIdentifier(schemaName)}.${escapeIdentifier(tableName)}
+                        FROM ${pathToTable(catalogName, schemaName, tableName)}
                     )
                     WHERE year IS NOT NULL
                     GROUP BY year
@@ -327,7 +327,7 @@ class DatabricksSQLDatabaseDomain extends SQLDatabaseDomain {
                         SELECT
                             ${year} year,
                             ${month} month
-                        FROM ${escapeIdentifier(catalogName)}.${escapeIdentifier(schemaName)}.${escapeIdentifier(tableName)}
+                        FROM ${pathToTable(catalogName, schemaName, tableName)}
                     )
                     WHERE year IS NOT NULL AND month IS NOT NULL
                     GROUP BY year, month
@@ -354,7 +354,7 @@ class DatabricksSQLDatabaseDomain extends SQLDatabaseDomain {
                             ${year} year,
                             ${month} month,
                             ${day} day
-                        FROM ${escapeIdentifier(catalogName)}.${escapeIdentifier(schemaName)}.${escapeIdentifier(tableName)}
+                        FROM ${pathToTable(catalogName, schemaName, tableName)}
                     )
                     WHERE year IS NOT NULL AND month IS NOT NULL AND day IS NOT NULL
                     GROUP BY year, month, day
@@ -381,7 +381,7 @@ class DatabricksSQLDatabaseDomain extends SQLDatabaseDomain {
                         FROM
                         (
                             SELECT ${binStart} binStart
-                            FROM ${escapeIdentifier(catalogName)}.${escapeIdentifier(schemaName)}.${escapeIdentifier(tableName)}
+                            FROM ${pathToTable(catalogName, schemaName, tableName)}
                         )
                         WHERE binStart IS NOT NULL
                         GROUP BY binStart

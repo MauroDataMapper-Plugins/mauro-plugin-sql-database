@@ -8,7 +8,7 @@ import java.nio.file.Path
 
 class SourceCatalogueCommandSpec extends Specification {
 
-    def 'root exposes the shared catalogue command as its only workflow'() {
+    def 'root exposes the shared catalogue and connection preflight commands'() {
         given:
         StringWriter output = new StringWriter()
         CommandLine commandLine = new CommandLine(new SQLDatabaseCommand())
@@ -20,6 +20,7 @@ class SourceCatalogueCommandSpec extends Specification {
 
         then:
         output.toString().contains('catalogue')
+        output.toString().contains('test-connection')
         !output.toString().contains('sqlserver')
         !output.toString().contains('oracle')
         !output.toString().contains('databricks')
@@ -178,6 +179,69 @@ class SourceCatalogueCommandSpec extends Specification {
         IllegalArgumentException exception = thrown()
         exception.message.contains('VERSIONED_FOLDER')
         !command.applicationContextStarted
+    }
+
+    def 'query directory source backed by CSV uses a separate enum lookup source'() {
+        given:
+        Path root = Files.createTempDirectory('query-source-with-lookup')
+        Path data = Files.createDirectories(root.resolve('data'))
+        Path lookup = Files.createDirectories(root.resolve('lookup/reference'))
+        Path queryDir = Files.createDirectories(root.resolve('queries/clinical'))
+        Files.writeString(data.resolve('orders.csv'), 'status\nA\nA\nA\nA\nA\nA\nB\nB\nB\nB\nB\nB\n')
+        Files.writeString(lookup.resolve('status.csv'), 'code,label\nA,Active\nB,Blocked\n')
+        Files.writeString(queryDir.resolve('orders.sql'), 'select status as status_code from main.orders')
+        Path connections = root.resolve('connections.yaml')
+        Files.writeString(connections, """connections:
+  data:
+    type: csv
+    settings:
+      path: '${data}'
+  query:
+    type: query
+    settings:
+      path: '${root.resolve('queries')}'
+      connection: data
+  reference:
+    type: csv
+    settings:
+      path: '${root.resolve('lookup')}'
+""")
+        Path output = root.resolve('catalogue.json')
+
+        when:
+        int exitCode = new CommandLine(new SourceCatalogueCommand()).execute(
+            '--connections', connections.toString(), '--source', 'query', '--enum-lookup-source', 'reference',
+            '--enum-given-adornment', '_code', '--enum-lookup-rule', 'column=status_code=>label,code,reference.status', '--output', output.toString(),
+            '--no-generate-summary-metadata')
+
+        then:
+        exitCode == 0
+        String json = Files.readString(output)
+        json.contains('status_code')
+        json.contains('Active')
+        json.contains('Blocked')
+        json.contains('select status as status_code from main.orders')
+    }
+
+    def 'test-connection checks CSV reachability without loading or cataloguing it'() {
+        given:
+        Path root = Files.createTempDirectory('test-connection-csv')
+        Path data = Files.createDirectories(root.resolve('data'))
+        Files.writeString(data.resolve('orders.csv'), 'id\n1\n')
+        Path connections = root.resolve('connections.yaml')
+        Files.writeString(connections, """connections:
+  extracts:
+    type: csv
+    settings:
+      path: '${data}'
+""")
+        CommandLine command = new CommandLine(new SQLDatabaseCommand())
+
+        when:
+        int exitCode = command.execute('test-connection', '--connections', connections.toString(), '--connection', 'extracts')
+
+        then:
+        exitCode == 0
     }
 
     def 'catalogue rejects schema model output before starting the application'() {

@@ -11,12 +11,20 @@ import javax.sql.DataSource
 @CompileStatic
 abstract class SQLDatabaseDomain {
 
+    /** Query-backed virtual relations for this catalogue run, keyed by schema and relation name. */
+    Map<String, String> virtualRelations = [:]
+
+    static String virtualRelationKey(String schemaName, String tableName) { schemaName + '\u0000' + tableName }
+
     // namespaces
     abstract String getNAMESPACE()
 
     boolean lookupQueryUsesSquareBracketIdentifiers() {
         false
     }
+
+    /** Whether this driver's PreparedStatement metadata can be inspected without executing it. */
+    boolean supportsPreparedQueryMetadata() { true }
 
 
     // Settings
@@ -57,6 +65,7 @@ abstract class SQLDatabaseDomain {
 
     /** Checks metadata for an exact relation without executing a data query. */
     boolean relationExists(Connection connection, String catalogName, String schemaName, String tableName) throws SQLException {
+        if (virtualRelations.containsKey(virtualRelationKey(schemaName, tableName))) return true
         ResultSet tables = connection.metaData.getTables(catalogName, schemaName, tableName, null)
         try {
             while (tables.next()) {
@@ -201,5 +210,8 @@ abstract class SQLDatabaseDomain {
     abstract String escapeIdentifier(final String name)
 
     // Paths
-    String pathToTable(String catalogName, String schemaName, String tableName) {"${escapeIdentifier(catalogName)}.${escapeIdentifier(schemaName)}.${escapeIdentifier(tableName)}"}
+    String pathToTable(String catalogName, String schemaName, String tableName) {
+        String query = virtualRelations[virtualRelationKey(schemaName, tableName)]
+        query ? "(${query}) ${escapeIdentifier(tableName)}" : "${escapeIdentifier(catalogName)}.${escapeIdentifier(schemaName)}.${escapeIdentifier(tableName)}"
+    }
 }

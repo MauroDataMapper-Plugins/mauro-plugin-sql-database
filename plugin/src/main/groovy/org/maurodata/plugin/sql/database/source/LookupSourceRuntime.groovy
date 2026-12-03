@@ -66,6 +66,7 @@ class LookupSourceRuntime implements EnumerationLookupResolver {
     private static boolean relationExists(SQLDatabaseDomain domain, DataSource dataSource,
                                           Map<String, Object> parameters, String catalog,
                                           String schema, String table) {
+        if (domain.virtualRelations.containsKey(SQLDatabaseDomain.virtualRelationKey(schema, table))) return true
         Connection connection = domain.getConnection(dataSource, parameters)
         try {
             domain.relationExists(connection, catalog, schema, table)
