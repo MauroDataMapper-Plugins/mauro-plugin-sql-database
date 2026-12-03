@@ -251,7 +251,8 @@ class SQLDatabaseDomainImporter {
 
         List<Map<String, Object>> tableResults = (querySource == null ?
             queryForTables(connection, databaseName, importParams.schemaNames as List<String>, importParams.excludeSchemaNames as List<String>, importParams.excludeTablesLike as List<String>, importParams.includeTablesLike as List<String>, importParams.includeViews as boolean) :
-            querySource.tableRows(databaseName, importParams.includeTablesLike as List<String>, importParams.excludeTablesLike as List<String>).findAll { Map<String, Object> row ->
+            querySource.tableRows(databaseName, importParams.includeTablesLike as List<String>, importParams.excludeTablesLike as List<String>,
+                importParams.includeQuerySourceCode as boolean).findAll { Map<String, Object> row ->
                 List<String> included = importParams.schemaNames as List<String>
                 List<String> excluded = importParams.excludeSchemaNames as List<String>
                 (included == null || included.isEmpty() || included.contains(row.table_schema)) &&

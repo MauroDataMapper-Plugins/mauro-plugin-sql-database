@@ -220,7 +220,19 @@ class SourceCatalogueCommandSpec extends Specification {
         json.contains('status_code')
         json.contains('Active')
         json.contains('Blocked')
-        json.contains('select status as status_code from main.orders')
+        !json.contains('source_code')
+
+        when:
+        int includeSourceCodeExitCode = new CommandLine(new SourceCatalogueCommand()).execute(
+            '--connections', connections.toString(), '--source', 'query', '--enum-lookup-source', 'reference',
+            '--enum-given-adornment', '_code', '--enum-lookup-rule', 'column=status_code=>label,code,reference.status',
+            '--include-query-source-code', '--output', output.toString(), '--no-generate-summary-metadata')
+
+        then:
+        includeSourceCodeExitCode == 0
+        String withSourceCode = Files.readString(output)
+        withSourceCode.contains('source_code')
+        withSourceCode.contains('select status as status_code from main.orders')
     }
 
     def 'test-connection checks CSV reachability without loading or cataloguing it'() {
