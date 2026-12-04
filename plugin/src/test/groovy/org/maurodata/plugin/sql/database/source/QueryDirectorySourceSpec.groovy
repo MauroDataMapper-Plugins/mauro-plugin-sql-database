@@ -1,6 +1,6 @@
 package org.maurodata.plugin.sql.database.source
 
-import org.maurodata.plugin.sql.database.duckdb.DuckDBCSVSQLDatabaseDomain
+import org.maurodata.plugin.sql.database.duckdb.DuckDBFileSQLDatabaseDomain
 import org.maurodata.plugin.sql.database.SQLDatabaseDomain
 import spock.lang.Specification
 
@@ -20,7 +20,7 @@ class QueryDirectorySourceSpec extends Specification {
         Files.writeString(root.resolve('clinical/diagnoses.sql'), 'select 2 as diagnosis_id')
 
         when:
-        QueryDirectorySource source = QueryDirectorySource.load(root, new DuckDBCSVSQLDatabaseDomain())
+        QueryDirectorySource source = QueryDirectorySource.load(root, new DuckDBFileSQLDatabaseDomain())
 
         then:
         source.queries.keySet() == [SQLDatabaseDomain.virtualRelationKey('main', 'codes'),
@@ -45,7 +45,7 @@ class QueryDirectorySourceSpec extends Specification {
         Files.writeString(root.resolve('candidate.sql'), sql)
 
         when:
-        QueryDirectorySource.load(root, new DuckDBCSVSQLDatabaseDomain())
+        QueryDirectorySource.load(root, new DuckDBFileSQLDatabaseDomain())
 
         then:
         IllegalArgumentException exception = thrown()
@@ -62,20 +62,20 @@ class QueryDirectorySourceSpec extends Specification {
         Files.writeString(root.resolve('literal.sql'), "select '?', ':name', '@identifier' -- ? :ignored @ignored\n")
 
         expect:
-        QueryDirectorySource.load(root, new DuckDBCSVSQLDatabaseDomain()).queries.containsKey(SQLDatabaseDomain.virtualRelationKey('main', 'literal'))
+        QueryDirectorySource.load(root, new DuckDBFileSQLDatabaseDomain()).queries.containsKey(SQLDatabaseDomain.virtualRelationKey('main', 'literal'))
     }
 
     def 'uses JDBC prepared-statement metadata to discover SQL aliases'() {
         given:
         def root = Files.createTempDirectory('query-metadata')
-        def csvRoot = Files.createDirectory(root.resolve('csv'))
+        def csvRoot = Files.createDirectory(root.resolve('file'))
         Files.writeString(csvRoot.resolve('source.csv'), 'id\n1\n')
         Files.writeString(root.resolve('labels.sql'), "select 'ok' as output_label")
-        QueryDirectorySource source = QueryDirectorySource.load(root, new DuckDBCSVSQLDatabaseDomain())
-        def dialect = new DuckDBCSVSQLDatabaseDomain()
+        QueryDirectorySource source = QueryDirectorySource.load(root, new DuckDBFileSQLDatabaseDomain())
+        def dialect = new DuckDBFileSQLDatabaseDomain()
         def tables = source.tableRows('catalog', [], [])
         Map<String, Object> parameters = [sourcePath: csvRoot.toString(), tempDirectory: root.resolve('temp').toString(),
-                                          csvFirstRowIsHeader: true, csvDetectTypes: true]
+                                          delimitedFirstRowIsHeader: true, delimitedDetectTypes: true]
         DataSource dataSource = dialect.getDatasource(parameters, 'catalog')
         Connection connection = dialect.getConnection(dataSource, parameters)
         PreparedStatement description = connection.prepareStatement(source.queries[SQLDatabaseDomain.virtualRelationKey('main', 'labels')])

@@ -103,5 +103,5 @@ stops before connecting. If a query uses a table or column name that does not
 exist in your database, the database reports that when the catalogue run
 needs to inspect or read it.
 
-To catalogue a CSV extract directly, rather than a set of SQL-defined virtual
-tables, see [Catalogue extracted CSV files](catalogue-csv-extracts.md).
+To catalogue tabular files directly, rather than a set of SQL-defined virtual
+tables, see [Catalogue tabular files](catalogue-tabular-files.md).

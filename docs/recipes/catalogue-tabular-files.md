@@ -1,11 +1,11 @@
-# Catalogue extracted CSV files
+# Catalogue tabular files
 
 ## In a nutshell
 
-If somebody has already prepared an extract as CSV files, this recipe shows
-how to describe those files in place. The directory layout gives the
-catalogue a little structure, and DuckDB reads the files locally while the
-same shared cataloguing workflow produces the Mauro-format output.
+If somebody has already prepared a tabular extract, this recipe shows how to
+describe those files in place. The directory layout gives the catalogue a
+little structure, and DuckDB reads the files locally while the same shared
+cataloguing workflow produces the Mauro-format output.
 
 ## So, you have an extract on disk
 
@@ -25,8 +25,11 @@ directory, so `clinical/diagnoses.csv` appears under `clinical`. Deeper
 nested folders are not supported as schema levels.
 
 The source can be a directory, one data file, or a ZIP archive. CSV, TSV, PSV,
-and TAB files are supported. Make sure the first row, delimiter, and headers
-in your files match the settings you give the tool.
+TAB, and Parquet files are supported. Parquet is a typed columnar interchange
+format used by many data lake and warehouse tools. It retains the file's
+column names and types, but should not be assumed to carry database comments,
+constraints, or all other catalogue metadata. Make sure the first row,
+delimiter, and headers in delimited files match the settings you give the tool.
 
 ## Point a named connection at the files
 
@@ -35,7 +38,7 @@ Create `connections.yaml`:
 ```yaml
 connections:
   extract:
-    type: csv
+    type: file
     settings:
       path: ./research-extract
       firstRowIsHeader: true
@@ -47,7 +50,7 @@ different working directory, adjust the path accordingly.
 
 ## Check and catalogue
 
-For a CSV connection, the connection check confirms that the path exists and
+For a file connection, the connection check confirms that the path exists and
 is readable. It does not scan the files for header or data problems.
 
 ```shell
@@ -71,7 +74,7 @@ Point `path` at the archive instead of a directory:
 ```yaml
 connections:
   extract:
-    type: csv
+    type: file
     settings:
       path: ./research-extract.zip
 ```

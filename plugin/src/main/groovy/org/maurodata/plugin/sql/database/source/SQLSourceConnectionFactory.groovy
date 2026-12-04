@@ -3,7 +3,7 @@ package org.maurodata.plugin.sql.database.source
 import groovy.transform.CompileStatic
 import org.maurodata.plugin.sql.database.SQLDatabaseDomain
 import org.maurodata.plugin.sql.database.databricks.DatabricksSQLDatabaseDomain
-import org.maurodata.plugin.sql.database.duckdb.DuckDBCSVSQLDatabaseDomain
+import org.maurodata.plugin.sql.database.duckdb.DuckDBFileSQLDatabaseDomain
 import org.maurodata.plugin.sql.database.oracle.OracleSQLDatabaseDomain
 import org.maurodata.plugin.sql.database.sqlserver.SQLServerSQLDatabaseDomain
 
@@ -15,7 +15,7 @@ final class SQLSourceConnectionFactory {
                     'authenticationScheme', 'integratedSecurity', 'ssl', 'serverInstance'] as Set<String>,
         oracle: ['host', 'port', 'service', 'username', 'password'] as Set<String>,
         databricks: ['host', 'port', 'catalog', 'httpPath', 'defaultSchema', 'ssl', 'accessToken'] as Set<String>,
-        csv: ['path', 'catalog', 'firstRowIsHeader', 'detectTypes', 'headers'] as Set<String>,
+        file: ['path', 'catalog', 'firstRowIsHeader', 'detectTypes', 'headers'] as Set<String>,
         query: ['path', 'connection'] as Set<String>
     ]
 
@@ -27,14 +27,14 @@ final class SQLSourceConnectionFactory {
             case 'sqlserver': return new SQLServerSQLDatabaseDomain()
             case 'oracle': return new OracleSQLDatabaseDomain()
             case 'databricks': return new DatabricksSQLDatabaseDomain()
-            case 'csv': return new DuckDBCSVSQLDatabaseDomain()
+            case 'file': return new DuckDBFileSQLDatabaseDomain()
             default: throw new IllegalArgumentException("Unsupported source type '${definition.type}'")
         }
     }
 
     static String catalogName(SourceConnectionDefinition definition) {
         validateSettings(definition)
-        if (definition.type == 'csv') return (definition.settings.catalog ?: definition.name).toString()
+        if (definition.type == 'file') return (definition.settings.catalog ?: definition.name).toString()
         String key = definition.type == 'oracle' ? 'service' :
             (definition.type == 'databricks' ? 'catalog' : 'database')
         String name = definition.settings[key]?.toString()?.trim()
@@ -69,11 +69,11 @@ final class SQLSourceConnectionFactory {
                 break
             case 'oracle':
                 break
-            case 'csv':
+            case 'file':
                 parameters.sourcePath = source.path
-                parameters.csvFirstRowIsHeader = source.firstRowIsHeader == null ? true : bool(source.firstRowIsHeader, definition, 'firstRowIsHeader')
-                parameters.csvDetectTypes = source.detectTypes == null ? true : bool(source.detectTypes, definition, 'detectTypes')
-                parameters.csvHeaders = source.headers?.toString()
+                parameters.delimitedFirstRowIsHeader = source.firstRowIsHeader == null ? true : bool(source.firstRowIsHeader, definition, 'firstRowIsHeader')
+                parameters.delimitedDetectTypes = source.detectTypes == null ? true : bool(source.detectTypes, definition, 'detectTypes')
+                parameters.delimitedHeaders = source.headers?.toString()
                 break
             default:
                 throw new IllegalArgumentException("Unsupported source type '${definition.type}'")
@@ -86,7 +86,7 @@ final class SQLSourceConnectionFactory {
         if (allowed == null) throw new IllegalArgumentException("Unsupported source type '${definition.type}'")
         List<String> unknown = definition.settings.keySet().findAll { String name -> !allowed.contains(name) }.sort()
         if (unknown) throw new IllegalArgumentException("Connection '${definition.name}' has unsupported '${definition.type}' settings: ${unknown.join(', ')}")
-        if (definition.type == 'csv' || definition.type == 'query') requireValue(definition, 'path')
+        if (definition.type == 'file' || definition.type == 'query') requireValue(definition, 'path')
         if (definition.type == 'query') requireValue(definition, 'connection')
         if (definition.type == 'databricks') {
             requireValue(definition, 'host')

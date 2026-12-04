@@ -18,7 +18,7 @@ import java.io.Closeable
 
 /** Shared CLI entry point selecting a typed source from connections YAML. */
 @Command(name = 'catalogue', description = [
-    'Catalogue one or more named SQL Server, Oracle, Databricks, CSV, or query-directory sources from connections YAML.',
+    'Catalogue one or more named SQL Server, Oracle, Databricks, tabular file, or query-directory sources from connections YAML.',
     'Secrets may be literal YAML values or environment-variable references; see README for the YAML syntax.',
     'Use --enum-lookup-source to search another named connection before falling back to the source.',
     'Example: catalogue --connections connections.yaml --source caboodle --source extracts --output catalogue.json --output-model-structure VERSIONED_FOLDER'
@@ -152,7 +152,7 @@ class SourceCatalogueCommand extends SQLDatabaseCommandSupport {
         SQLSourceConnectionFactory.validateSettings(source)
         String connectionName = source.settings.connection?.toString()
         SourceConnectionDefinition database = connections.get(connectionName)
-        if (database.type in ['query']) throw new IllegalArgumentException("Query source '${source.name}' must reference a database or CSV connection, not another query source")
+        if (database.type in ['query']) throw new IllegalArgumentException("Query source '${source.name}' must reference a database or file connection, not another query source")
         database
     }
 

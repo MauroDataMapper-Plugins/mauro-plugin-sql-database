@@ -55,9 +55,9 @@ followed across source and target datasets.
 ## Built around current practice
 
 Data managers, engineers and analysts already work across a range of systems
-and file formats. SQL Server, Oracle, Databricks and CSV are examples supported
-today; the focus is a consistent cataloguing process that can accommodate the
-technologies teams use and evolve as those environments change.
+and file formats. SQL Server, Oracle, Databricks, CSV and Parquet are examples
+supported today; the focus is a consistent cataloguing process that can
+accommodate the technologies teams use and evolve as those environments change.
 
 Recent work has brought these source types under one shared workflow. Common
 cataloguing behaviour is handled consistently while each source provides the
@@ -94,8 +94,8 @@ repository. You need the standalone CLI JAR and Java 17+.
 
 - [Catalogue a relational database](docs/recipes/catalogue-a-database.md) —
   define a named connection, check it, and create a first catalogue.
-- [Catalogue extracted CSV files](docs/recipes/catalogue-csv-extracts.md) —
-  describe an extract that is already on disk, including a directory layout.
+- [Catalogue tabular files](docs/recipes/catalogue-tabular-files.md) —
+  describe tabular (CSV, Parquet) files that are already on disk, including a directory layout.
 - [Make a menu from curated queries](docs/recipes/catalogue-curated-queries.md) —
   treat selected read-only SQL queries as virtual tables for a catalogue run.
 - [Use a separate lookup source](docs/recipes/use-a-separate-lookup-source.md) —
@@ -106,12 +106,12 @@ repository. You need the standalone CLI JAR and Java 17+.
 ## CLI usage
 
 The standalone CLI exposes one cataloguing workflow. Select one or more
-database or CSV sources by name; the connection YAML selects the source adapter.
+database or file sources by name; the connection YAML selects the source adapter.
 
 ```text
 $ java -jar mauro-plugin-sql-database-cli-0.0.2-SNAPSHOT-standalone.jar --help
 Usage: mauro-plugin-sql-database [-hV] [COMMAND]
-Catalogue metadata from SQL Server, Oracle, Databricks, or CSV sources.
+Catalogue metadata from SQL Server, Oracle, Databricks, file, or query-directory sources.
 Use the shared catalogue command with named typed connections.
   -h, --help      Show this help message and exit.
   -V, --version   Print version information and exit.
@@ -132,7 +132,7 @@ Use `--help` at the root or after `catalogue` to see the shared options.
 
 Use `test-connection --connections connections.yaml --connection warehouse`
 to check the named settings and confirm that a database connection can be
-opened and closed without running a catalogue query. For CSV it checks that
+opened and closed without running a catalogue query. For file sources it checks that
 the configured source path is readable. For a query source it also validates
 all SQL files before checking the backing connection.
 
@@ -166,9 +166,9 @@ connections:
       username: metadata_simple
       password: "${env:REFERENCE_PASSWORD}"
   extracts:
-    type: csv
+    type: file
     settings:
-      path: ./warehouse-csv
+      path: ./warehouse-files
   diagnosis-queries:
     type: query
     settings:
@@ -198,17 +198,23 @@ against the catalogued source. Use the following typed settings:
 - `sqlserver`: `host`, `port`, `database`, optional `username`, `password`, `domain`, `authenticationScheme`, `integratedSecurity`, `ssl`, and `serverInstance`.
 - `oracle`: `host`, `port`, `service`, optional `username` and `password`.
 - `databricks`: `host`, `port`, `catalog`, `defaultSchema`, `httpPath`, `ssl`, and `accessToken`.
-- `csv`: `path`, optional `catalog`, `firstRowIsHeader`, `detectTypes`, and `headers`.
-- `query`: `path` to a directory of SQL files and `connection` naming the database or CSV connection that executes them.
+- `file`: `path`, optional `catalog`, `firstRowIsHeader`, `detectTypes`, and `headers` for delimited formats.
+- `query`: `path` to a directory of SQL files and `connection` naming the database or file connection that executes them.
 
 Databricks connection URLs are constructed from validated fields. SQL Server,
 Oracle, and Databricks connections do not accept arbitrary JDBC URLs or property
-maps. The `csv` source type loads CSV, TSV, PSV, and TAB files using DuckDB. It
-accepts a directory, ZIP archive, or a single data file. Directories map root
-files to the `main` schema and immediate child directories to schemas; deeper
-nested directory levels are rejected. The connection settings
-`firstRowIsHeader`, `detectTypes`, and `headers` control CSV parsing.
-CSV sources use the same catalogue and lookup harness as relational connections.
+maps. The `file` source type loads CSV, TSV, PSV, TAB, and Parquet files using
+DuckDB. It accepts a directory, ZIP archive, or a single data file. Each file
+is one table; root files map to the `main` schema and files in immediate child
+directories map to schemas named after those directories. Deeper nested
+directory levels are rejected. The settings `firstRowIsHeader`, `detectTypes`,
+and `headers` apply to delimited files. Parquet files are read according to
+their `.parquet` extension and retain the types recorded in their file schema.
+Parquet is a widely used interchange format across data lake and warehouse
+tools; it carries tabular schema and type information, though it does not
+guarantee preservation of database comments, constraints, or other catalogue
+metadata. File sources use the same catalogue and lookup harness as relational
+connections. When `catalog` is omitted, the connection name is used.
 
 Query sources use the same harness and are selected with `--source` or
 `--enum-lookup-source`. Each `.sql` file is treated as a table for that
@@ -228,13 +234,13 @@ tool does not create database views.
 ```yaml
 connections:
   warehouse-files:
-    type: csv
+    type: file
     settings:
-      path: ./warehouse-csv
+      path: ./warehouse-files
   shared-reference:
-    type: csv
+    type: file
     settings:
-      path: ./reference-csv
+      path: ./reference-files
 ```
 
 Views are excluded by default for resource safety. Use `--include-views` to
@@ -276,7 +282,7 @@ All catalogue runs support the same run controls:
 
 - `--keep-min-max-values` includes the exact lowest and highest observed values in the catalogue. They are omitted by default because exact values can reveal sensitive information.
 - `--no-generate-summary-metadata` skips optional column distributions and summary queries when those are not suitable for the source or catalogue purpose. It still creates the `entropy`, `imbalance`, and `suggestionIndex` quality measures.
-- `--temp <directory>` selects the workspace for temporary and transitional files. The directory is created if needed and the tool removes its per-run workspace afterwards. It currently applies to DuckDB-backed CSV sources.
+- `--temp <directory>` selects the workspace for temporary and transitional files. The directory is created if needed and the tool removes its per-run workspace afterwards. It currently applies to DuckDB-backed file sources.
 - `--log-file <path>` appends run logs to a file.
 - `--quiet` suppresses console log messages; file logging remains active.
 - `--summary` prints run status and catalogue totals, including when quiet. When enumeration lookups run, it also reports each lookup's table or query, checked and matched codes, and failures.

@@ -95,15 +95,15 @@ class SourceCatalogueCommandSpec extends Specification {
         command.keepMinMaxValues
     }
 
-    def 'CSV catalogue uses the requested temp directory and supports both min max output modes'() {
+    def 'file catalogue uses the requested temp directory and supports both min max output modes'() {
         given:
-        Path root = Files.createTempDirectory('generic-csv-temp-option')
+        Path root = Files.createTempDirectory('generic-file-temp-option')
         Path source = Files.createDirectories(root.resolve('source/clinical'))
         Files.writeString(source.resolve('orders.csv'), 'order_id\n1\n2\n')
         Path connections = root.resolve('connections.yaml')
         Files.writeString(connections, """connections:
   extracts:
-    type: csv
+    type: file
     settings:
       path: '${root.resolve('source')}'
 """)
@@ -134,7 +134,7 @@ class SourceCatalogueCommandSpec extends Specification {
         Files.readString(retainedOutput).contains('max_value')
     }
 
-    def 'multiple named CSV sources are imported into one VersionedFolder'() {
+    def 'multiple named file sources are imported into one VersionedFolder'() {
         given:
         Path root = Files.createTempDirectory('catalogue-multiple-sources')
         Path firstSource = Files.createDirectories(root.resolve('first/clinical'))
@@ -144,11 +144,11 @@ class SourceCatalogueCommandSpec extends Specification {
         Path connections = root.resolve('connections.yaml')
         Files.writeString(connections, """connections:
   people:
-    type: csv
+    type: file
     settings:
       path: '${root.resolve('first')}'
   codes:
-    type: csv
+    type: file
     settings:
       path: '${root.resolve('second')}'
 """)
@@ -181,7 +181,7 @@ class SourceCatalogueCommandSpec extends Specification {
         !command.applicationContextStarted
     }
 
-    def 'query directory source backed by CSV uses a separate enum lookup source'() {
+    def 'query directory source backed by a file source uses a separate enum lookup source'() {
         given:
         Path root = Files.createTempDirectory('query-source-with-lookup')
         Path data = Files.createDirectories(root.resolve('data'))
@@ -193,7 +193,7 @@ class SourceCatalogueCommandSpec extends Specification {
         Path connections = root.resolve('connections.yaml')
         Files.writeString(connections, """connections:
   data:
-    type: csv
+    type: file
     settings:
       path: '${data}'
   query:
@@ -202,7 +202,7 @@ class SourceCatalogueCommandSpec extends Specification {
       path: '${root.resolve('queries')}'
       connection: data
   reference:
-    type: csv
+    type: file
     settings:
       path: '${root.resolve('lookup')}'
 """)
@@ -235,15 +235,15 @@ class SourceCatalogueCommandSpec extends Specification {
         withSourceCode.contains('select status as status_code from main.orders')
     }
 
-    def 'test-connection checks CSV reachability without loading or cataloguing it'() {
+    def 'test-connection checks file reachability without loading or cataloguing it'() {
         given:
-        Path root = Files.createTempDirectory('test-connection-csv')
+        Path root = Files.createTempDirectory('test-connection-file')
         Path data = Files.createDirectories(root.resolve('data'))
         Files.writeString(data.resolve('orders.csv'), 'id\n1\n')
         Path connections = root.resolve('connections.yaml')
         Files.writeString(connections, """connections:
   extracts:
-    type: csv
+    type: file
     settings:
       path: '${data}'
 """)

@@ -41,11 +41,11 @@ The `reference` folder becomes a schema, so the lookup relation is
 ```yaml
 connections:
   conditions:
-    type: csv
+    type: file
     settings:
       path: ./data/conditions
   vocabulary:
-    type: csv
+    type: file
     settings:
       path: ./data/vocabulary
 ```
@@ -55,7 +55,7 @@ lookup SQL must then use that database's dialect and actual schema/table names.
 
 ## Say which column uses the lookup
 
-Create a CSV-targeted policy file, for example `import-policy.yaml`:
+Create a file-source policy file, for example `import-policy.yaml`:
 
 ```yaml
 '.*':
@@ -76,7 +76,7 @@ This rule matches the `code` column in the `conditions` table, regardless of
 letter case. The SQL filters to valid SNOMED concepts; adjust the filter to
 match your data and your licensed vocabulary. The query must be one read-only
 `SELECT` or `WITH` statement. In this example it is DuckDB SQL because both
-connections are CSV sources (the CSV querying is backed by DuckDB).
+connections are file sources (file querying is backed by DuckDB).
 
 For a different source table, schema or code column, change the regular
 expression rule. Policies are separate from connection settings, so the same
