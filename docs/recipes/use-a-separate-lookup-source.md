@@ -50,6 +50,10 @@ connections:
       path: ./data/vocabulary
 ```
 
+Both relative `path` values are resolved from the directory containing
+`connections.yaml`. You can keep that file beside the `data` directory and run
+the JAR from another working directory without changing these source paths.
+
 The same arrangement works with a database connection for `vocabulary`; the
 lookup SQL must then use that database's dialect and actual schema/table names.
 

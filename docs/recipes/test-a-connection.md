@@ -38,7 +38,9 @@ Start with the message from the tool, then check the likely cause:
 - **A database cannot be reached:** check host, port, database or service name,
   network routing, and the authentication options for that database.
 - **A file path cannot be reached:** check the path from the directory where
-  you run `java`, and check read permissions.
+  `connections.yaml` is stored (unless it is absolute), and check read
+  permissions. The `--connections` argument itself is relative to the
+  directory where you run `java`.
 - **A query file fails validation:** check the named `.sql` file. It must be
   non-empty and contain one read-only `SELECT` or `WITH` query without bind
   parameters.

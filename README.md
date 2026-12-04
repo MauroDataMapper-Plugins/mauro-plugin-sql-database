@@ -147,6 +147,11 @@ policy YAML passed through `--yaml-config`. Settings are typed and validated;
 arbitrary JDBC URLs and property maps are not accepted. Secrets may be written
 literally in YAML or referenced as `${env:VARIABLE_NAME}`.
 
+Relative `path` settings for `file` and `query` connections are resolved from
+the directory containing the connections YAML. Absolute paths are not rebased.
+The CLI path arguments themselves, including `--connections`, `--output`,
+`--log-file`, and `--temp`, are relative to the directory where you run Java.
+
 ```yaml
 connections:
   warehouse:
