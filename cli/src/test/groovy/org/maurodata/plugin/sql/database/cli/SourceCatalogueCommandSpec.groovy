@@ -105,7 +105,7 @@ class SourceCatalogueCommandSpec extends Specification {
   extracts:
     type: file
     settings:
-      path: '${root.resolve('source')}'
+      path: ./source
 """)
         Path temp = root.resolve('custom-temp')
         Path output = root.resolve('catalogue.json')
@@ -195,16 +195,16 @@ class SourceCatalogueCommandSpec extends Specification {
   data:
     type: file
     settings:
-      path: '${data}'
+      path: ./data
   query:
     type: query
     settings:
-      path: '${root.resolve('queries')}'
+      path: ./queries
       connection: data
   reference:
     type: file
     settings:
-      path: '${root.resolve('lookup')}'
+      path: ./lookup
 """)
         Path output = root.resolve('catalogue.json')
 
@@ -245,7 +245,7 @@ class SourceCatalogueCommandSpec extends Specification {
   extracts:
     type: file
     settings:
-      path: '${data}'
+      path: ./data
 """)
         CommandLine command = new CommandLine(new SQLDatabaseCommand())
 

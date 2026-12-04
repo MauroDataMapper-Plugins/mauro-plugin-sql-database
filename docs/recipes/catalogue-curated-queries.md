@@ -72,6 +72,12 @@ connections:
       connection: warehouse
 ```
 
+The query `path` is relative to the directory containing
+`connections.yaml`, not to the directory where you happen to launch Java. That
+means the YAML and its query directory can stay together if you move the
+catalogue setup elsewhere. The `--connections` argument itself is still
+resolved from your current working directory.
+
 The SQL files stay where you put them; the tool does not store them in the
 database or create permanent views. For this catalogue run, each query appears
 as a table that the tool can discover and describe. The originating SQL is not

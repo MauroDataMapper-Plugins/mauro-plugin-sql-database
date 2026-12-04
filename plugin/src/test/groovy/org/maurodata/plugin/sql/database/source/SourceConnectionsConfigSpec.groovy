@@ -1,10 +1,14 @@
 package org.maurodata.plugin.sql.database.source
 
 import spock.lang.Specification
+import spock.lang.TempDir
 
 import java.nio.file.Files
+import java.nio.file.Path
 
 class SourceConnectionsConfigSpec extends Specification {
+
+    @TempDir Path directory
 
     def 'loads named typed connections and leaves literal secrets intact'() {
         given:
@@ -40,6 +44,76 @@ connections:
 
         expect:
         SourceConnectionsConfig.load(configPath.toString()).get('databricks').settings.accessToken == System.getenv('PATH')
+    }
+
+    def 'resolves file and query paths relative to the resolved connections YAML location'() {
+        given:
+        Path configDirectory = Files.createDirectories(directory.resolve('bundle/config'))
+        Path configPath = configDirectory.resolve('connections.yaml')
+        Files.writeString(configPath, '''
+connections:
+  extracts:
+    type: file
+    settings:
+      path: ../data/extracts/.
+  queries:
+    type: query
+    settings:
+      path: ../sql
+      connection: warehouse
+''')
+
+        when:
+        SourceConnectionsConfig config = SourceConnectionsConfig.load(configPath.toString())
+
+        then:
+        config.get('extracts').settings.path == configDirectory.toRealPath().resolve('../data/extracts/.').normalize().toString()
+        config.get('queries').settings.path == configDirectory.toRealPath().resolve('../sql').normalize().toString()
+    }
+
+    def 'keeps absolute file and query paths absolute and normalized'() {
+        given:
+        Path filePath = Files.createDirectories(directory.resolve('absolute-files'))
+        Path queryPath = Files.createDirectories(directory.resolve('absolute-queries'))
+        Path configPath = directory.resolve('absolute-connections.yaml')
+        Files.writeString(configPath, """
+connections:
+  extracts:
+    type: file
+    settings:
+      path: '${filePath.resolve('.')}'
+  queries:
+    type: query
+    settings:
+      path: '${queryPath.resolve('.')}'
+      connection: warehouse
+""")
+
+        when:
+        SourceConnectionsConfig config = SourceConnectionsConfig.load(configPath.toString())
+
+        then:
+        config.get('extracts').settings.path == filePath.toAbsolutePath().normalize().toString()
+        config.get('queries').settings.path == queryPath.toAbsolutePath().normalize().toString()
+    }
+
+    def 'does not turn a blank configured path into the connections directory'() {
+        given:
+        Path configPath = directory.resolve('blank-path.yaml')
+        Files.writeString(configPath, '''
+connections:
+  extracts:
+    type: file
+    settings:
+      path: ''
+''')
+
+        when:
+        SQLSourceConnectionFactory.validateSettings(SourceConnectionsConfig.load(configPath.toString()).get('extracts'))
+
+        then:
+        def exception = thrown(IllegalArgumentException)
+        exception.message.contains("requires setting 'path'")
     }
 
     def 'reports an unset environment variable without printing a secret value'() {

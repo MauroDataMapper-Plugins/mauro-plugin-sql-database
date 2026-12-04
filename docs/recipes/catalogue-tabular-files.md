@@ -45,8 +45,12 @@ connections:
       detectTypes: true
 ```
 
-Paths are read by the process running the JAR. If you run the command from a
-different working directory, adjust the path accordingly.
+The `path` in the YAML is relative to the directory containing
+`connections.yaml`. If that YAML sits beside `research-extract`, then
+`./research-extract` points to this folder. Moving the YAML and extract
+together keeps the path valid, even if you run the JAR from another working
+directory. The path you pass to `--connections` (and paths such as `--output`)
+is relative to the directory where you run Java.
 
 ## Check and catalogue
 

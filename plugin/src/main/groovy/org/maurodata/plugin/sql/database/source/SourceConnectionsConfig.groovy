@@ -23,10 +23,17 @@ final class SourceConnectionsConfig {
 
     static SourceConnectionsConfig load(String fileName) {
         if (!fileName?.trim()) throw new IllegalArgumentException('Connections YAML file is required')
-        Path path = Path.of(fileName).toAbsolutePath().normalize()
-        if (!Files.isRegularFile(path) || !Files.isReadable(path)) {
-            throw new IllegalArgumentException("Connections YAML file is not readable: $path")
+        Path requestedPath = Path.of(fileName).toAbsolutePath().normalize()
+        if (!Files.isRegularFile(requestedPath) || !Files.isReadable(requestedPath)) {
+            throw new IllegalArgumentException("Connections YAML file is not readable: $requestedPath")
         }
+        Path path
+        try {
+            path = requestedPath.toRealPath()
+        } catch (IOException exception) {
+            throw new IllegalArgumentException("Unable to resolve connections YAML file: $requestedPath", exception)
+        }
+        Path configDirectory = path.parent
 
         Object document
         try {
@@ -77,7 +84,13 @@ final class SourceConnectionsConfig {
                     key.toString().equalsIgnoreCase('jdbcProperties')) {
                     throw new IllegalArgumentException("Connection '$name' setting '$key' is not supported; use typed connection settings")
                 }
-                settings[key.toString()] = resolveEnvironmentValue(value, name, key.toString())
+                Object resolvedValue = resolveEnvironmentValue(value, name, key.toString())
+                if (key.toString() == 'path' && type in ['file', 'query'] && resolvedValue != null && resolvedValue.toString().trim()) {
+                    Path configuredPath = Path.of(resolvedValue.toString())
+                    if (!configuredPath.isAbsolute()) configuredPath = configDirectory.resolve(configuredPath)
+                    resolvedValue = configuredPath.toAbsolutePath().normalize().toString()
+                }
+                settings[key.toString()] = resolvedValue
             }
             definitions[name] = new SourceConnectionDefinition(name, type, settings)
         }
