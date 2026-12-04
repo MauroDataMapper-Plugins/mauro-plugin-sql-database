@@ -18,7 +18,7 @@ import java.sql.Connection
 /** Validates one named source and checks reachability without running catalogue queries. */
 @Command(name = 'test-connection', description = [
     'Check a named source configuration and whether it is reachable without cataloguing it.',
-    'For CSV this checks the configured path; for query sources it also validates each SQL file.'
+    'For file sources this checks the configured path; for query sources it also validates each SQL file.'
 ], mixinStandardHelpOptions = true, showAtFileInUsageHelp = true, usageHelpWidth = 180,
     sortOptions = true, sortSynopsis = false)
 @CompileStatic
@@ -44,7 +44,7 @@ class TestConnectionCommand implements Runnable {
         if (selected.type == 'query') {
             SQLSourceConnectionFactory.validateSettings(selected)
             database = config.get(selected.settings.connection?.toString())
-            if (database.type == 'query') throw new IllegalArgumentException("Query source '${selected.name}' must reference a database or CSV connection, not another query source")
+            if (database.type == 'query') throw new IllegalArgumentException("Query source '${selected.name}' must reference a database or file connection, not another query source")
             SQLDatabaseDomain dialect = SQLSourceConnectionFactory.createDomain(database)
             queries = QueryDirectorySource.load(selected.settings.path, dialect)
             println "Query files validated: ${queries.queries.size()}"
@@ -52,10 +52,10 @@ class TestConnectionCommand implements Runnable {
         checkTemporaryDirectory()
 
         SQLDatabaseDomain domain = SQLSourceConnectionFactory.createDomain(database)
-        if (database.type == 'csv') {
+        if (database.type == 'file') {
             Path source = Path.of(database.settings.path.toString()).toAbsolutePath().normalize()
-            if (!Files.exists(source) || !Files.isReadable(source)) throw new IllegalArgumentException("CSV source path is not readable: ${source}; check the path and filesystem permissions")
-            println "CSV source path reachable: ${source}"
+            if (!Files.exists(source) || !Files.isReadable(source)) throw new IllegalArgumentException("File source path is not readable: ${source}; check the path and filesystem permissions")
+            println "File source path reachable: ${source}"
             return
         }
 

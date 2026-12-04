@@ -1,6 +1,7 @@
 package org.maurodata.plugin.sql.database.source
 
 import org.maurodata.plugin.sql.database.databricks.DatabricksSQLDatabaseDomain
+import org.maurodata.plugin.sql.database.duckdb.DuckDBFileSQLDatabaseDomain
 import org.maurodata.plugin.sql.database.oracle.OracleSQLDatabaseDomain
 import org.maurodata.plugin.sql.database.sqlserver.SQLServerSQLDatabaseDomain
 import spock.lang.Specification
@@ -25,6 +26,7 @@ class SQLSourceConnectionFactorySpec extends Specification {
         SQLSourceConnectionFactory.createDomain(connection('databricks',
             [catalog: 'main', host: 'adb.example.org', port: 443, httpPath: '/sql/warehouse', defaultSchema: 'public',
              ssl: true, accessToken: 'token'])) instanceof DatabricksSQLDatabaseDomain
+        SQLSourceConnectionFactory.createDomain(connection('file', [path: './extracts'])) instanceof DuckDBFileSQLDatabaseDomain
         SQLSourceConnectionFactory.datasourceParameters(connection('databricks',
             [catalog: 'main', host: 'adb.example.org', port: 443, httpPath: '/sql/warehouse', defaultSchema: 'public',
              ssl: true, accessToken: 'token'])) ==
@@ -39,8 +41,9 @@ class SQLSourceConnectionFactorySpec extends Specification {
         SQLSourceConnectionFactory.catalogName(connection('databricks', [catalog: 'main', host: 'adb.example.org', httpPath: '/sql/warehouse', accessToken: 'secret'])) == 'main'
         SQLSourceConnectionFactory.datasourceParameters(connection('databricks', [host: 'adb.example.org', catalog: 'main', httpPath: '/sql/warehouse', accessToken: 'secret'])) ==
             [databaseHost: 'adb.example.org', serverHostname: 'adb.example.org', port: 443, httpPath: '/sql/warehouse', defaultSchema: null, ssl: null, accessToken: 'secret']
-        SQLSourceConnectionFactory.datasourceParameters(connection('csv', [path: './extracts', firstRowIsHeader: false, headers: 'id,name'])) ==
-            [sourcePath: './extracts', csvFirstRowIsHeader: false, csvDetectTypes: true, csvHeaders: 'id,name']
+        SQLSourceConnectionFactory.datasourceParameters(connection('file', [path: './extracts', firstRowIsHeader: false, headers: 'id,name'])) ==
+            [sourcePath: './extracts', delimitedFirstRowIsHeader: false, delimitedDetectTypes: true, delimitedHeaders: 'id,name']
+        SQLSourceConnectionFactory.catalogName(connection('file', [path: '.', catalog: null])) == 'test'
 
         when:
         SQLSourceConnectionFactory.datasourceParameters(connection('databricks',
@@ -59,11 +62,18 @@ class SQLSourceConnectionFactorySpec extends Specification {
         exception.message.contains("requires setting 'accessToken'")
 
         when:
-        SQLSourceConnectionFactory.createDomain(connection('csv', [:]))
+        SQLSourceConnectionFactory.createDomain(connection('file', [:]))
 
         then:
         exception = thrown()
         exception.message.contains("requires setting 'path'")
+
+        when:
+        SQLSourceConnectionFactory.createDomain(connection('csv', [path: './extracts']))
+
+        then:
+        exception = thrown()
+        exception.message.contains("Unsupported source type 'csv'")
     }
 
     private static SourceConnectionDefinition connection(String type, Map<String, Object> settings) {

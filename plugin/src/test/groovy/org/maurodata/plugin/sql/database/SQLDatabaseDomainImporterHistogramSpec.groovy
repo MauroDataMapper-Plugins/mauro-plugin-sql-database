@@ -1,6 +1,6 @@
 package org.maurodata.plugin.sql.database
 
-import org.maurodata.plugin.sql.database.duckdb.DuckDBCSVSQLDatabaseDomain
+import org.maurodata.plugin.sql.database.duckdb.DuckDBFileSQLDatabaseDomain
 import spock.lang.Specification
 
 class SQLDatabaseDomainImporterHistogramSpec extends Specification {
@@ -20,7 +20,7 @@ class SQLDatabaseDomainImporterHistogramSpec extends Specification {
 
     def 'DuckDB date decade and century expressions return integer labels'() {
         given:
-        DuckDBCSVSQLDatabaseDomain domain = new DuckDBCSVSQLDatabaseDomain()
+        DuckDBFileSQLDatabaseDomain domain = new DuckDBFileSQLDatabaseDomain()
 
         expect:
         domain.decadeFromDate('event_date').toUpperCase().contains('CAST(')

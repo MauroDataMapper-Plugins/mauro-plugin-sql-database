@@ -23,10 +23,10 @@ import java.util.stream.Stream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 
-/** Loads CSV tables into a temporary DuckDB database for the shared SQL catalogue harness. */
+/** Loads tabular files into a temporary DuckDB database for the shared SQL catalogue harness. */
 @Slf4j
 @CompileStatic
-class DuckDBCSVSQLDatabaseDomain extends SQLDatabaseDomain {
+class DuckDBFileSQLDatabaseDomain extends SQLDatabaseDomain {
     static final String NAMESPACE = 'org.maurodata.plugins.duckdb'
 
     @Override
@@ -72,36 +72,37 @@ class DuckDBCSVSQLDatabaseDomain extends SQLDatabaseDomain {
 
     @Override
     javax.sql.DataSource getDatasource(Map<String, Object> params, String catalogName) {
-        if (!params.sourcePath) throw new IllegalArgumentException('DuckDB CSV source requires a path setting')
+        if (!params.sourcePath) throw new IllegalArgumentException('DuckDB file source requires a path setting')
         Path source = Path.of(params.sourcePath.toString()).toAbsolutePath().normalize()
-        if (!Files.exists(source) || !Files.isReadable(source)) throw new IllegalArgumentException("DuckDB CSV source is not readable: " + source)
+        if (!Files.exists(source) || !Files.isReadable(source)) throw new IllegalArgumentException("DuckDB file source is not readable: " + source)
         Path work = null
         try {
+            source = source.toRealPath()
             Path tempRoot = params.tempDirectory == null || !params.tempDirectory.toString().trim() ?
                 Path.of(System.getProperty('java.io.tmpdir')) : Path.of(params.tempDirectory.toString()).toAbsolutePath().normalize()
             Files.createDirectories(tempRoot)
             if (!Files.isDirectory(tempRoot) || !Files.isWritable(tempRoot)) {
                 throw new IllegalArgumentException("Temporary directory is not writable: ${tempRoot}")
             }
-            work = Files.createTempDirectory(tempRoot, 'mauro-csv-catalogue-')
+            work = Files.createTempDirectory(tempRoot, 'mauro-file-catalogue-')
             Path database = work.resolve('source.duckdb')
             Path duckDbTemp = Files.createDirectory(work.resolve('duckdb-temp'))
             Properties duckDbProperties = new Properties()
             duckDbProperties.setProperty('temp_directory', duckDbTemp.toString())
             Class.forName('org.duckdb.DuckDBDriver')
             if (Files.isRegularFile(source) && source.fileName.toString().toLowerCase(Locale.ROOT).endsWith('.zip')) {
-                source = extractCsvArchive(source, work.resolve('archive'))
+                source = extractFileArchive(source, work.resolve('archive'))
             }
-            if (Files.isRegularFile(source) && !isCsv(source)) {
-                throw new IllegalArgumentException('DuckDB CSV source file must use .csv, .tsv, .psv, .tab, or .zip')
+            if (Files.isRegularFile(source) && !isSupportedFile(source)) {
+                throw new IllegalArgumentException('DuckDB file source must use .csv, .tsv, .psv, .tab, .parquet, or .zip')
             }
-            boolean firstRowIsHeader = params.csvFirstRowIsHeader == null || params.csvFirstRowIsHeader as boolean
-            String headers = params.csvHeaders?.toString()?.trim()
+            boolean firstRowIsHeader = params.delimitedFirstRowIsHeader == null || params.delimitedFirstRowIsHeader as boolean
+            String headers = params.delimitedHeaders?.toString()?.trim()
             if (!firstRowIsHeader && !headers) {
-                throw new IllegalArgumentException('CSV sources without a header row require the headers setting')
+                throw new IllegalArgumentException('Delimited file sources without a header row require the headers setting')
             }
             try (Connection connection = DriverManager.getConnection('jdbc:duckdb:' + database, duckDbProperties)) {
-                loadTables(connection, source, firstRowIsHeader, params.csvDetectTypes == null || params.csvDetectTypes as boolean, headers)
+                loadTables(connection, source, firstRowIsHeader, params.delimitedDetectTypes == null || params.delimitedDetectTypes as boolean, headers)
             }
             HikariConfig config = new HikariConfig()
             config.setJdbcUrl('jdbc:duckdb:' + database)
@@ -116,11 +117,11 @@ class DuckDBCSVSQLDatabaseDomain extends SQLDatabaseDomain {
         } catch (Exception exception) {
             if (work != null) removeTree(work)
             if (exception instanceof RuntimeException) throw (RuntimeException) exception
-            throw new IllegalArgumentException('Unable to load CSV source: ' + exception.message, exception)
+            throw new IllegalArgumentException('Unable to load file source: ' + exception.message, exception)
         }
     }
 
-    private static Path extractCsvArchive(Path archive, Path destination) {
+    private static Path extractFileArchive(Path archive, Path destination) {
         Files.createDirectories(destination)
         Path normalizedRoot = destination.toAbsolutePath().normalize()
         ZipInputStream zip = new ZipInputStream(Files.newInputStream(archive))
@@ -129,10 +130,10 @@ class DuckDBCSVSQLDatabaseDomain extends SQLDatabaseDomain {
             byte[] buffer = new byte[8192]
             while ((entry = zip.nextEntry) != null) {
                 Path output = normalizedRoot.resolve(entry.name).normalize()
-                if (!output.startsWith(normalizedRoot)) throw new IllegalArgumentException("CSV archive entry escapes its destination: '${entry.name}'")
+                if (!output.startsWith(normalizedRoot)) throw new IllegalArgumentException("File archive entry escapes its destination: '${entry.name}'")
                 if (entry.isDirectory()) {
                     Files.createDirectories(output)
-                } else if (isCsv(output)) {
+                } else if (isSupportedFile(output)) {
                     Files.createDirectories(output.parent)
                     Files.newOutputStream(output).withCloseable { stream ->
                         int read
@@ -155,14 +156,14 @@ class DuckDBCSVSQLDatabaseDomain extends SQLDatabaseDomain {
         } else {
             Stream<Path> paths = Files.walk(source)
             try {
-                paths.filter { Path path -> Files.isRegularFile(path) && isCsv(path) }.forEach { Path file ->
+                paths.filter { Path path -> Files.isRegularFile(path) && isSupportedFile(path) }.forEach { Path file ->
                     Path parent = file.parent
                     if (parent != source && parent.parent != source) {
-                        throw new IllegalArgumentException("CSV source contains a nested directory deeper than one schema level: '${source.relativize(file)}'")
+                        throw new IllegalArgumentException("File source contains a nested directory deeper than one schema level: '${source.relativize(file)}'")
                     }
                     String schema = parent == source ? 'main' : parent.fileName.toString()
                     String relation = schema + '.' + basename(file)
-                    if (tableFiles.containsKey(relation)) throw new IllegalArgumentException("Multiple CSV files map to relation '" + relation + "'")
+                    if (tableFiles.containsKey(relation)) throw new IllegalArgumentException("Multiple files map to relation '" + relation + "'")
                     tableFiles[relation] = file
                 }
             } finally {
@@ -175,17 +176,26 @@ class DuckDBCSVSQLDatabaseDomain extends SQLDatabaseDomain {
             String table = parts[1]
             if (schema != 'main') connection.createStatement().execute('CREATE SCHEMA IF NOT EXISTS ' + escape(schema))
             String input = file.toAbsolutePath().normalize().toString().replace("'", "''")
-            String headerOption = 'header = ' + firstRowIsHeader
-            String typeOption = detectTypes ? 'auto_detect = true' : 'all_varchar = true'
-            String namesOption = headers?.trim() ? ', names = [' + headers.split(',', -1).collect { String item -> "'${item.trim().replace("'", "''")}'" }.join(', ') + ']' : ''
-            connection.createStatement().execute('CREATE TABLE ' + escape(schema) + '.' + escape(table) +
-                " AS SELECT * FROM read_csv_auto('" + input + "', " + headerOption + ', ' + typeOption + ', normalize_names = false' + namesOption + ')')
+            String readTable
+            if (isParquetFile(file)) {
+                readTable = "SELECT * FROM read_parquet('" + input + "')"
+            } else {
+                String headerOption = 'header = ' + firstRowIsHeader
+                String typeOption = detectTypes ? 'auto_detect = true' : 'all_varchar = true'
+                String namesOption = headers?.trim() ? ', names = [' + headers.split(',', -1).collect { String item -> "'${item.trim().replace("'", "''")}'" }.join(', ') + ']' : ''
+                readTable = "SELECT * FROM read_csv_auto('" + input + "', " + headerOption + ', ' + typeOption + ', normalize_names = false' + namesOption + ')'
+            }
+            connection.createStatement().execute('CREATE TABLE ' + escape(schema) + '.' + escape(table) + ' AS ' + readTable)
         }
     }
 
-    private static boolean isCsv(Path file) {
+    private static boolean isSupportedFile(Path file) {
         String name = file.fileName.toString().toLowerCase(Locale.ROOT)
-        ['.csv', '.tsv', '.psv', '.tab'].any { String suffix -> name.endsWith(suffix) }
+        ['.csv', '.tsv', '.psv', '.tab', '.parquet'].any { String suffix -> name.endsWith(suffix) }
+    }
+
+    private static boolean isParquetFile(Path file) {
+        file.fileName.toString().toLowerCase(Locale.ROOT).endsWith('.parquet')
     }
 
     private static String basename(Path file) {
