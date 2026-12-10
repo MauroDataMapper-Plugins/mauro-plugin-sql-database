@@ -42,7 +42,7 @@ dependencies {
 
     // databricks
     implementation("io.micronaut.sql:micronaut-jdbc-hikari")
-    implementation('com.databricks:databricks-jdbc:3.4.5')
+    implementation('com.databricks:databricks-jdbc:3.4.6')
 
     // oracle
     implementation('com.oracle.database.jdbc:ojdbc17:23.26.+')
