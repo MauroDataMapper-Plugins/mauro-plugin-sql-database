@@ -1,0 +1,3 @@
+test_code,low_limit,high_limit,unit
+TEST-001,120,160,g/L
+TEST-002,3.9,5.5,mmol/L

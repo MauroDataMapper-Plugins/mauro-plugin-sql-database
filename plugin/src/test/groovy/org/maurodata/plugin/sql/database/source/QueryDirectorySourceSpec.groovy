@@ -27,6 +27,9 @@ class QueryDirectorySourceSpec extends Specification {
                                     SQLDatabaseDomain.virtualRelationKey('clinical', 'diagnoses')] as Set
         source.schemaRows('catalog').schema_name.toSet() == ['main', 'clinical'] as Set
         source.tableRows('catalog', [], []).collect { it.table_name } == ['diagnoses', 'codes']
+        source.lineageModels.keySet() == source.queries.keySet()
+        source.lineageModels[SQLDatabaseDomain.virtualRelationKey('clinical', 'diagnoses')]
+            .abstractComponent.label == 'DataFlow: clinical.diagnoses'
     }
 
     def 'accepts SQL Server bracket identifiers using the selected dialect parser'() {
@@ -92,6 +95,45 @@ class QueryDirectorySourceSpec extends Specification {
 
         cleanup:
         description?.close()
+        connection?.close()
+        (dataSource as AutoCloseable)?.close()
+    }
+
+    def 'resolves wildcard and DuckDB EXCLUDE projections from connected JDBC metadata without changing catalogue columns'() {
+        given:
+        def root = Files.createTempDirectory('query-wildcard-metadata')
+        def fileSource = Files.createDirectory(root.resolve('file'))
+        Files.writeString(fileSource.resolve('people.csv'), 'person_id,given_name,internal_code\n1,Ada,x1\n')
+        Files.writeString(root.resolve('all_people.sql'), 'SELECT * FROM people')
+        Files.writeString(root.resolve('public_people.sql'), 'SELECT * EXCLUDE (internal_code) FROM people')
+        QueryDirectorySource source = QueryDirectorySource.load(root, new DuckDBFileSQLDatabaseDomain())
+        def dialect = new DuckDBFileSQLDatabaseDomain()
+        def tables = source.tableRows('catalog', [], [])
+        Map<String, Object> parameters = [sourcePath: fileSource.toString(), tempDirectory: root.resolve('temp').toString(),
+                                          delimitedFirstRowIsHeader: true, delimitedDetectTypes: true]
+        DataSource dataSource = dialect.getDatasource(parameters, 'catalog')
+        Connection connection = dialect.getConnection(dataSource, parameters)
+
+        when:
+        def columns = source.columnRows(connection, dialect, 'catalog', tables)
+
+        then:
+        columns.findAll { it.table_name == 'all_people' }*.column_name == ['person_id', 'given_name', 'internal_code']
+        columns.findAll { it.table_name == 'public_people' }*.column_name == ['person_id', 'given_name']
+        source.lineageAnalyses[SQLDatabaseDomain.virtualRelationKey('main', 'all_people')].outputs*.name ==
+            ['person_id', 'given_name', 'internal_code']
+        source.lineageAnalyses[SQLDatabaseDomain.virtualRelationKey('main', 'all_people')].outputs*.sourceColumns ==
+            [['people.person_id'], ['people.given_name'], ['people.internal_code']]
+        source.lineageAnalyses[SQLDatabaseDomain.virtualRelationKey('main', 'public_people')].outputs*.name ==
+            ['person_id', 'given_name']
+        source.lineageAnalyses[SQLDatabaseDomain.virtualRelationKey('main', 'public_people')].warnings.isEmpty()
+        source.lineageModels[SQLDatabaseDomain.virtualRelationKey('main', 'all_people')].analysisView().outputs*.name ==
+            ['person_id', 'given_name', 'internal_code']
+        source.lineageModels[SQLDatabaseDomain.virtualRelationKey('main', 'all_people')].analysisView().outputs.every { Map<String, Object> output ->
+            !output.wildcard
+        }
+
+        cleanup:
         connection?.close()
         (dataSource as AutoCloseable)?.close()
     }

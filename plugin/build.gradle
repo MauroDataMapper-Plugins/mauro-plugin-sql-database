@@ -89,6 +89,15 @@ tasks.withType(Jar).configureEach {
     archiveBaseName.set(rootProject.name)
 }
 
+tasks.register('renderClinicalQueryLineageDocs', JavaExec) {
+    group = 'documentation'
+    description = 'Regenerate the Mermaid data-flow diagrams from the synthetic clinical query fixtures.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'org.maurodata.plugin.sql.database.source.ClinicalQueryLineageDiagramGenerator'
+    args rootProject.file('docs/data-flow').absolutePath
+}
+
 plugins.withId("maven-publish") {
     publishing {
         publications {

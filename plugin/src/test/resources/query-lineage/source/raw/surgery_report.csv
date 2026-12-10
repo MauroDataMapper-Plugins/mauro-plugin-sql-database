@@ -1,0 +1,3 @@
+surgery_id,source_patient_id,procedure_code,performed_at,urgency,raw_report_text
+SUR-001,SYN-001,PROC-001,2022-05-06,ELECTIVE,SYNTHETIC PERSON ONE operation report
+SUR-002,SYN-003,PROC-002,2024-08-19,EMERGENCY,SYNTHETIC PERSON THREE operation report
