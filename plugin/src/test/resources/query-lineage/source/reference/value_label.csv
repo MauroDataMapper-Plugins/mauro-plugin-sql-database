@@ -1,0 +1,9 @@
+purpose,value,label
+allergy,ALG-001,Penicillin sensitivity
+allergy,ALG-002,Latex sensitivity
+pathology,TEST-001,Hemoglobin
+pathology,TEST-002,Glucose
+procedure,PROC-001,Appendectomy
+procedure,PROC-002,Arthroscopy
+medication,MED-001,Amoxicillin
+medication,MED-002,Paracetamol

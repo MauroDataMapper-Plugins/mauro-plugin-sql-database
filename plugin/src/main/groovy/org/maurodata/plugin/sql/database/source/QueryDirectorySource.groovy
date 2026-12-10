@@ -2,6 +2,9 @@ package org.maurodata.plugin.sql.database.source
 
 import groovy.transform.CompileStatic
 import org.maurodata.plugin.sql.database.SQLDatabaseDomain
+import org.maurodata.plugin.sql.database.SQLQueryLineageAnalyzer
+import org.maurodata.plugin.sql.database.SQLQueryLineageModel
+import org.maurodata.plugin.sql.database.SQLQueryLineageModelBuilder
 import org.maurodata.plugin.sql.database.SQLReadQueryValidator
 import net.sf.jsqlparser.statement.select.Select
 
@@ -18,11 +21,21 @@ import java.sql.SQLException
 final class QueryDirectorySource {
     final Path directory
     final Map<String, String> queries
+    /** Static query lineage, enriched with JDBC wildcard metadata after column discovery. */
+    final Map<String, Map<String, Object>> lineageAnalyses
+    /** Canonical format-neutral Component/Item/ItemLink graph for each query. */
+    final Map<String, SQLQueryLineageModel> lineageModels
     private final Map<String, String> sourceCode
 
-    private QueryDirectorySource(Path directory, Map<String, String> queries, Map<String, String> sourceCode) {
+    private QueryDirectorySource(Path directory, Map<String, String> queries,
+                                 Map<String, Map<String, Object>> lineageAnalyses,
+                                 Map<String, SQLQueryLineageModel> lineageModels, Map<String, String> sourceCode) {
         this.directory = directory
         this.queries = Collections.unmodifiableMap(new LinkedHashMap<>(queries))
+        this.lineageAnalyses = Collections.unmodifiableMap(new LinkedHashMap<>(lineageAnalyses))
+        // Column discovery can enrich wildcard analysis from JDBC metadata, so this map stays
+        // internally mutable and is replaced by fresh model snapshots after that enrichment.
+        this.lineageModels = new LinkedHashMap<>(lineageModels)
         this.sourceCode = Collections.unmodifiableMap(new LinkedHashMap<>(sourceCode))
     }
 
@@ -32,6 +45,8 @@ final class QueryDirectorySource {
         if (!Files.isDirectory(root) || !Files.isReadable(root)) throw new IllegalArgumentException("Query source directory is not readable: ${root}")
 
         Map<String, String> queries = new LinkedHashMap<>()
+        Map<String, Map<String, Object>> lineageAnalyses = new LinkedHashMap<>()
+        Map<String, SQLQueryLineageModel> lineageModels = new LinkedHashMap<>()
         Map<String, String> sourceCode = new LinkedHashMap<>()
         try (java.util.stream.Stream<Path> paths = Files.walk(root)) {
             List<Path> files = paths.filter { Path path -> Files.isRegularFile(path) }.sorted().toList()
@@ -59,13 +74,17 @@ final class QueryDirectorySource {
                 String key = SQLDatabaseDomain.virtualRelationKey(schema, table)
                 if (queries.containsKey(key)) throw new IllegalArgumentException("Duplicate query relation '${key}'")
                 queries[key] = checked
+                Map<String, Object> analysis = SQLQueryLineageAnalyzer.analyze(checked, schema + '.' + table,
+                    dialect.lookupQueryUsesSquareBracketIdentifiers())
+                lineageAnalyses[key] = analysis
+                lineageModels[key] = SQLQueryLineageModelBuilder.build(analysis)
                 sourceCode[key] = sql.trim()
             }
         } catch (IOException exception) {
             throw new IllegalArgumentException("Unable to read query source directory '${root}': ${exception.message}", exception)
         }
         if (queries.isEmpty()) throw new IllegalArgumentException("Query source directory contains no .sql files: ${root}")
-        new QueryDirectorySource(root, queries, sourceCode)
+        new QueryDirectorySource(root, queries, lineageAnalyses, lineageModels, sourceCode)
     }
 
     List<Map<String, Object>> schemaRows(String catalogName) {
@@ -126,6 +145,10 @@ final class QueryDirectorySource {
                     results.next()
                 }
                 if (metadata == null) throw new IllegalArgumentException("JDBC driver returned no result metadata for query '${schema}.${name}'")
+                String relationKey = SQLDatabaseDomain.virtualRelationKey(schema, name)
+                Map<String, Object> analysis = lineageAnalyses[relationKey]
+                SQLQueryLineageAnalyzer.resolveWildcards(analysis, metadata)
+                lineageModels[relationKey] = SQLQueryLineageModelBuilder.build(analysis)
                 Set<String> columnLabels = new HashSet<>()
                 for (int index = 1; index <= metadata.columnCount; index++) {
                     String label = metadata.getColumnLabel(index)

@@ -1,0 +1,4 @@
+allergy_event_id,source_patient_id,allergy_code,onset_date,status,raw_reaction_text
+ALG-E-001,SYN-001,ALG-001,2023-02-01,ACTIVE,SYNTHETIC PERSON ONE described a rash
+ALG-E-002,SYN-002,ALG-002,2022-09-12,ACTIVE,SYNTHETIC PERSON TWO described swelling
+ALG-E-003,SYN-003,ALG-UNKNOWN,2024-01-18,INACTIVE,SYNTHETIC PERSON THREE described itching

@@ -2,7 +2,7 @@ plugins {
     id("groovy")
     id("io.micronaut.library") version "4.6.1"
     id("io.micronaut.aot") version "4.6.1"
-    id("com.gradleup.shadow") version "8.3.6"
+    id("com.gradleup.shadow") version "9.3.2"
     id("maven-publish")
 }
 
@@ -87,6 +87,15 @@ java {
 
 tasks.withType(Jar).configureEach {
     archiveBaseName.set(rootProject.name)
+}
+
+tasks.register('renderClinicalQueryLineageDocs', JavaExec) {
+    group = 'documentation'
+    description = 'Regenerate the Mermaid data-flow diagrams from the synthetic clinical query fixtures.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'org.maurodata.plugin.sql.database.source.ClinicalQueryLineageDiagramGenerator'
+    args rootProject.file('docs/data-flow').absolutePath
 }
 
 plugins.withId("maven-publish") {

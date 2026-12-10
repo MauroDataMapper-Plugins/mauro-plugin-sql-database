@@ -103,6 +103,14 @@ repository. You need the standalone CLI JAR and Java 17+.
 - [Check a connection before cataloguing](docs/recipes/test-a-connection.md) —
   use the connection check to catch configuration and reachability problems.
 
+### Query data-flow examples
+
+These diagrams use synthetic clinical fixtures to show how the query analyzer
+traces redacted source fields, shared patient-ID mappings and reference lookups
+into menu relations. They contain no real patient data. Start with the
+[table-level overview](docs/data-flow/overview.md), then follow its links to
+the column-level view for each query.
+
 ## CLI usage
 
 The standalone CLI exposes one cataloguing workflow. Select one or more

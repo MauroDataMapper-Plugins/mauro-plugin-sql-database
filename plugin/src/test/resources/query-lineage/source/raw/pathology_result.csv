@@ -1,0 +1,4 @@
+result_id,source_patient_id,test_code,numeric_value,unit,collected_at,raw_report_text
+PATH-001,SYN-001,TEST-001,110,g/L,2024-02-01,SYNTHETIC PERSON ONE laboratory report
+PATH-002,SYN-002,TEST-001,151,g/L,2024-02-02,SYNTHETIC PERSON TWO laboratory report
+PATH-003,SYN-003,TEST-002,6.2,mmol/L,2024-02-03,SYNTHETIC PERSON THREE laboratory report
