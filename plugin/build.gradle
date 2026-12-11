@@ -32,7 +32,7 @@ dependencies {
     // Change this to depend on a different version of Mauro
     compileOnly('org.maurodata:mauro-domain:0.0.3-beta')
     testImplementation('org.maurodata:mauro-domain:0.0.3-beta')
-    testRuntimeOnly('net.bytebuddy:byte-buddy:1.15.11')
+    testRuntimeOnly('net.bytebuddy:byte-buddy:1.18.17-jdk5')
     compileOnly('com.fasterxml.uuid:java-uuid-generator:5.2.0')
 
     // to include in jar
