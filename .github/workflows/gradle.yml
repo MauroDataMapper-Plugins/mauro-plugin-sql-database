@@ -34,13 +34,18 @@ jobs:
             - name: Build and test
               run: ./gradlew build --console=plain
 
-            -   name: Publish Snapshot to Mauro Snapshot Repository
+            -   name: Publish plugin and standalone CLI
                 if: success() && github.ref == 'refs/heads/main'
                 env:
                     ORG_GRADLE_PROJECT_signingInMemoryKey: ${{ secrets.SIGNING_IN_MEMORY_KEY }}
                     ORG_GRADLE_PROJECT_signingInMemoryKeyPassword: ${{ secrets.SIGNING_IN_MEMORY_KEY_PASSWORD }}
                 run: |
-                    ./gradlew --stacktrace -PMauroSnapshotRepositoryUsername=${{secrets.MAURO_SNAPSHOT_REPOSITORY_USERNAME}} -PMauroSnapshotRepositoryPassword=${{secrets.MAURO_SNAPSHOT_REPOSITORY_PASSWORD}} publishAllPublicationsToMauroSnapshotRepositoryRepository
+                    ./gradlew --stacktrace \
+                      -PMauroSnapshotRepositoryUsername=${{secrets.MAURO_SNAPSHOT_REPOSITORY_USERNAME}} \
+                      -PMauroSnapshotRepositoryPassword=${{secrets.MAURO_SNAPSHOT_REPOSITORY_PASSWORD}} \
+                      -PMauroDistributionRepositoryUsername=${{secrets.MAURO_SNAPSHOT_REPOSITORY_USERNAME}} \
+                      -PMauroDistributionRepositoryPassword=${{secrets.MAURO_SNAPSHOT_REPOSITORY_PASSWORD}} \
+                      publishAllMauroArtefacts
             -   name: Send a stream message
                 if: success() || failure()
                 uses: zulip/github-actions-zulip/send-message@v1

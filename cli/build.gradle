@@ -1,7 +1,6 @@
 plugins {
     id("groovy")
     id("io.micronaut.application") version "4.6.2"
-    id("io.micronaut.aot") version "4.6.2"
     id("com.gradleup.shadow") version "9.3.2"
     id("maven-publish")
 }
@@ -35,10 +34,10 @@ dependencies {
 
     // to include in jar
     implementation("info.picocli:picocli")
-    implementation("ch.qos.logback:logback-classic")
+    implementation("ch.qos.logback:logback-classic:1.6.8")
 
     // mssql
-    implementation("com.microsoft.sqlserver:mssql-jdbc")
+    implementation("com.microsoft.sqlserver:mssql-jdbc:13.6.3.jre11")
 
     // databricks
     implementation("io.micronaut.sql:micronaut-jdbc-hikari")
@@ -50,7 +49,6 @@ dependencies {
 
     // for build / assemble
     compileOnly("io.micronaut:micronaut-core-reactive")
-    aotPlugins("io.micronaut:micronaut-core-reactive")
 }
 
 micronaut {
@@ -84,20 +82,19 @@ tasks.withType(Jar).configureEach {
 plugins.withId("maven-publish") {
     publishing {
         publications {
-            create("mavenJava", MavenPublication) {
-                from(components["java"])
+            create("standaloneCli", MavenPublication) {
+                groupId = project.group.toString()
                 artifactId = "${rootProject.name}-cli"
+                version = project.version.toString()
+                artifact(tasks.named('shadowJar'))
             }
         }
 
         repositories {
             maven {
-                name = "MauroSnapshotRepository"
-                url = "https://mauro-repository.com/libs-snapshot-local"
+                name = "MauroDistributionRepository"
+                url = "https://mauro-repository.com/distribution"
                 credentials(PasswordCredentials)
-                authentication {
-                    basic(BasicAuthentication)
-                }
             }
         }
     }

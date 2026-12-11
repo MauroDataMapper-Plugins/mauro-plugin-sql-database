@@ -1,8 +1,8 @@
+import org.gradle.api.component.SoftwareComponent
+
 plugins {
     id("groovy")
     id("io.micronaut.library") version "4.6.2"
-    id("io.micronaut.aot") version "4.6.2"
-    id("com.gradleup.shadow") version "9.3.2"
     id("maven-publish")
 }
 
@@ -37,13 +37,13 @@ dependencies {
 
     // to include in jar
     implementation("info.picocli:picocli")
-    implementation("ch.qos.logback:logback-classic")
+    implementation("ch.qos.logback:logback-classic:1.6.8")
     implementation("org.yaml:snakeyaml:2.7")
     implementation('com.github.jsqlparser:jsqlparser:5.4')
     implementation('org.duckdb:duckdb_jdbc:2.0.1.0')
 
     // mssql
-    implementation("com.microsoft.sqlserver:mssql-jdbc")
+    implementation("com.microsoft.sqlserver:mssql-jdbc:13.6.3.jre11")
 
     // databricks
     implementation("io.micronaut.sql:micronaut-jdbc-hikari")
@@ -55,7 +55,6 @@ dependencies {
 
     // for build / assemble
     compileOnly("io.micronaut:micronaut-core-reactive")
-    aotPlugins("io.micronaut:micronaut-core-reactive")
 }
 
 micronaut {
@@ -64,17 +63,6 @@ micronaut {
     processing {
         incremental(true)
         annotations("uk.ac.ox.softeng.mauro.*", "org.maurodata.*")
-    }
-    aot {
-        // Please review carefully the optimizations enabled below
-        // Check https://micronaut-projects.github.io/micronaut-aot/latest/guide/ for more details
-        optimizeServiceLoading = false
-        convertYamlToJava = false
-        precomputeOperations = true
-        cacheEnvironment = true
-        optimizeClassLoading = true
-        deduceEnvironment = true
-        optimizeNetty = true
     }
 }
 
@@ -102,7 +90,7 @@ plugins.withId("maven-publish") {
     publishing {
         publications {
             create("mavenJava", MavenPublication) {
-                from(components["java"])
+                from(components["java"] as SoftwareComponent)
                 artifactId = "${rootProject.name}"
             }
         }
@@ -112,9 +100,6 @@ plugins.withId("maven-publish") {
                 name = "MauroSnapshotRepository"
                 url = "https://mauro-repository.com/libs-snapshot-local"
                 credentials(PasswordCredentials)
-                authentication {
-                    basic(BasicAuthentication)
-                }
             }
         }
     }

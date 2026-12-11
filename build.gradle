@@ -14,9 +14,9 @@ tasks.register("publishAllToMavenLocal") {
     )
 }
 
-tasks.register("publishAllPublicationsToMauroSnapshotRepositoryRepository") {
+tasks.register("publishAllMauroArtefacts") {
     dependsOn(
         ":plugin:publishAllPublicationsToMauroSnapshotRepositoryRepository",
-        ":cli:publishAllPublicationsToMauroSnapshotRepositoryRepository"
+        ":cli:publishAllPublicationsToMauroDistributionRepositoryRepository"
     )
 }
