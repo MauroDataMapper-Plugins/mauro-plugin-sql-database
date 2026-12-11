@@ -31,6 +31,9 @@ jobs:
             - name: Log Gradle version
               run: ./gradlew --version
 
+            - name: Build and test
+              run: ./gradlew build
+
             -   name: Publish Snapshot to Mauro Snapshot Repository
                 if: success() && github.ref == 'refs/heads/main'
                 env:
