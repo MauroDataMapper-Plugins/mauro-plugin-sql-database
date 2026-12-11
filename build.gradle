@@ -1,4 +1,12 @@
 
+subprojects {
+    tasks.withType(Test).configureEach {
+        testLogging {
+            events 'passed', 'skipped', 'failed'
+        }
+    }
+}
+
 tasks.register("publishAllToMavenLocal") {
     dependsOn(
         ":plugin:publishToMavenLocal",
