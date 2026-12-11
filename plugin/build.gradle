@@ -38,7 +38,7 @@ dependencies {
     // to include in jar
     implementation("info.picocli:picocli")
     implementation("ch.qos.logback:logback-classic")
-    implementation("org.yaml:snakeyaml:2.2")
+    implementation("org.yaml:snakeyaml:2.7")
     implementation('com.github.jsqlparser:jsqlparser:5.4')
     implementation('org.duckdb:duckdb_jdbc:1.5.4.0')
 
