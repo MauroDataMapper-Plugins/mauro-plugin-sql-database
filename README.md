@@ -136,6 +136,8 @@ Build the standalone JAR with Gradle:
 
 This creates `cli/build/libs/mauro-plugin-sql-database-cli-0.0.2-SNAPSHOT-standalone.jar`. It contains the CLI, database drivers, and runtime dependencies; running it needs Java 17 but does not need Gradle or dependency downloads. A database connection still requires network access to the selected database.
 
+On pushes to `main`, CI publishes the standalone CLI JAR to the Mauro distribution repository, separately from the plugin library published to the snapshot repository.
+
 Use `--help` at the root or after `catalogue` to see the shared options.
 
 Use `test-connection --connections connections.yaml --connection warehouse`
