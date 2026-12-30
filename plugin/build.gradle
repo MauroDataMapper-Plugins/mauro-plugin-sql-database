@@ -33,7 +33,7 @@ dependencies {
     compileOnly('org.maurodata:mauro-domain:0.0.3-beta')
     testImplementation('org.maurodata:mauro-domain:0.0.3-beta')
     testRuntimeOnly('net.bytebuddy:byte-buddy:1.18.17-jdk5')
-    compileOnly('com.fasterxml.uuid:java-uuid-generator:5.2.0')
+    compileOnly('com.fasterxml.uuid:java-uuid-generator:5.2.1')
 
     // to include in jar
     implementation("info.picocli:picocli")
